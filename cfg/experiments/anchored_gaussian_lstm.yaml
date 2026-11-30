@@ -25,3 +25,6 @@ evaluation:
   continuation_method: sample
   num_continuations: 64
   batch_size: 128
+tensorboard:
+  enabled: true
+  log_every_n_steps: 10

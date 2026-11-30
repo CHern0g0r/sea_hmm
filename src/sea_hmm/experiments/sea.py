@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from itertools import product
 from math import log
 
@@ -157,7 +158,14 @@ def _classification_scores(log_probs: Tensor, targets: Tensor, view: str) -> dic
 
 
 @torch.no_grad()
-def evaluate(intent: Intent, members: list[SequenceClassifier], test: Episodes, config: RunConfig):
+def evaluate(
+    intent: Intent,
+    members: list[SequenceClassifier],
+    test: Episodes,
+    config: RunConfig,
+    *,
+    on_predictions: Callable[[Tensor, Tensor, Tensor], None] | None = None,
+):
     rng = random_stream(config.seed, "evaluation:continuations", config.device)
     method = config.evaluation.continuation_method
     enumeration = None
@@ -176,6 +184,8 @@ def evaluate(intent: Intent, members: list[SequenceClassifier], test: Episodes, 
         short = _log_mean(_log_predictions(members, batch.observations, batch.prefix_lengths, batch.anchors, config), 1)
         long = _log_mean(_log_predictions(members, batch.observations, batch.lengths, batch.anchors, config), 1)
         targets = batch.targets.to(config.device)
+        if on_predictions is not None:
+            on_predictions(short, long, targets)
         groups = {"classifier": {
             **_classification_scores(short, targets, "prefix"),
             **_classification_scores(long, targets, "full"),

@@ -10,6 +10,7 @@ from ..config import _build_experiment
 from .config import RunConfig, load_run_config
 from .data import Intent, load_dataset, materialize_split, save_dataset
 from .sea import enumeration_size, evaluate
+from .tracking import log_summary, new_session, open_writer
 from .training import train_members
 
 
@@ -31,9 +32,18 @@ def _run(intent: Intent, config: RunConfig) -> None:
     output = config.output_dir
     output.mkdir(parents=True, exist_ok=True)
     (output / "resolved.yaml").write_text(yaml.safe_dump(config.snapshot(), sort_keys=False), encoding="utf-8")
-    members, history = train_members(intent, config, training, validation)
+    tracking_session = new_session(config)
+    members, history = train_members(intent, config, training, validation, tracking_session=tracking_session)
     _write_json(output / "training_history.json", history)
-    metrics, scores = evaluate(intent, members, test, config)
+    prediction_batches = []
+
+    def record_predictions(prefix, full, targets):
+        prediction_batches.append((prefix.cpu(), full.cpu(), targets.cpu()))
+
+    metrics, scores = evaluate(
+        intent, members, test, config,
+        on_predictions=record_predictions if tracking_session is not None else None,
+    )
     _write_json(output / "metrics.json", metrics)
     with (output / "per_episode.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
@@ -43,6 +53,10 @@ def _run(intent: Intent, config: RunConfig) -> None:
             range(len(test)), test.prefix_lengths.tolist(), test.targets.tolist(), test.latent_ids.tolist(),
             anchors, *(values.tolist() for values in scores.values())
         ))
+    if tracking_session is not None:
+        with open_writer(tracking_session, "summary") as writer:
+            log_summary(writer, config, metrics, prediction_batches)
+        print(f"TensorBoard events written to {tracking_session}", flush=True)
     print(f"Metrics written to {output / 'metrics.json'}", flush=True)
 
 

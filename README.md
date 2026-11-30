@@ -83,3 +83,26 @@ Set `data.mode` to `pre_generated` and run `generate` once to reuse a dataset. S
 `evaluation.modes` selects `oracle`, `ensemble`, or `single`. The oracle reports full specification uncertainty and exact classifier excess risk at the prefix. The ensemble and single-model estimators report a partial-clarification estimate and use HMM-conditional extensions. Ensemble epistemic disagreement is zero in single-model mode. The static recipe enumerates all 27 suffixes of length three. The Gaussian recipe draws 64 suffixes per prefix, so the oracle lookahead gain and gap carry Monte Carlo error. The estimated gain can exceed full specification uncertainty on individual prefixes with finite samples.
 
 Each run writes `resolved.yaml`, `training_history.json`, `checkpoints/`, `metrics.json`, and `per_episode.csv` to `output_dir`. The metrics use natural logarithms and include short and full classifier accuracy and negative log likelihood, alongside the selected SEA estimators.
+
+## TensorBoard
+
+Both experiment recipes enable TensorBoard. Add this block to another recipe to enable it there.
+
+```yaml
+tensorboard:
+  enabled: true
+  log_every_n_steps: 10
+```
+
+Each invocation writes a new session under `output_dir/tensorboard/`, with a run for each ensemble member and a `summary` run. Member runs show prefix, full, and combined NLL and accuracy by epoch, plus training windows measured in optimizer steps. The final window of every epoch is logged, including when an epoch is shorter than the interval. Validation adds balanced accuracy, macro F1, and the change in accuracy and NLL after clarification. Member runs also show learning rate, timing, throughput, peak allocated CUDA memory when applicable, seed, and best checkpoint epoch.
+
+The summary uses the best checkpoints' held-out predictions. It includes confusion matrices and 10-bin calibration tables in **Text**, one-vs-rest precision–recall curves for classes with positive and negative examples in **PR Curves**, and class metrics, Brier score, expected calibration error, and SEA metrics in **Scalars**. Balanced accuracy and macro F1 average over the classes represented in the split. The selected continuation method, suffix length, and continuation count are recorded with the summary.
+
+Use these commands from the repository root to view the local event files.
+
+```sh
+uv sync --locked
+uv run --locked tensorboard --logdir runs --host 127.0.0.1
+```
+
+For a SLURM run, download the job's `tensorboard/` directory from its artifact directory and point `--logdir` at the local copy. Open the loopback address printed by TensorBoard in your browser. Set `enabled: false` under `tensorboard` to disable tracking.

@@ -27,3 +27,6 @@ evaluation:
   continuation_method: enumerate
   max_enumerated_suffixes: 256
   batch_size: 128
+tensorboard:
+  enabled: true
+  log_every_n_steps: 10

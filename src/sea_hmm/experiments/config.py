@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from math import isfinite
 from pathlib import Path
 
@@ -46,6 +46,12 @@ class EvaluationConfig:
 
 
 @dataclass(frozen=True)
+class TensorBoardConfig:
+    enabled: bool = False
+    log_every_n_steps: int = 10
+
+
+@dataclass(frozen=True)
 class RunConfig:
     intent: dict
     device: torch.device
@@ -55,6 +61,7 @@ class RunConfig:
     model: ModelConfig
     training: TrainingConfig
     evaluation: EvaluationConfig
+    tensorboard: TensorBoardConfig = field(default_factory=TensorBoardConfig)
 
     def dataset_metadata(self) -> dict:
         data = asdict(self.data)
@@ -84,7 +91,8 @@ def load_run_config(path: Path) -> RunConfig:
     path = path.resolve()
     raw = _mapping(_read_yaml(path), "run config")
     _check_keys(
-        raw, {"intent", "seed", "output_dir", "data", "model", "training", "evaluation"}, {"device"}, "run config"
+        raw, {"intent", "seed", "output_dir", "data", "model", "training", "evaluation"},
+        {"device", "tensorboard"}, "run config"
     )
     _count(raw["seed"], "seed", 0)
     definition = raw["intent"]
@@ -154,7 +162,14 @@ def load_run_config(path: Path) -> RunConfig:
     for name in ("batch_size", "num_continuations", "max_enumerated_suffixes"):
         _count(getattr(evaluation_config, name), f"evaluation.{name}")
 
+    tensorboard = _mapping(raw.get("tensorboard", {}), "tensorboard")
+    _check_keys(tensorboard, set(), {"enabled", "log_every_n_steps"}, "tensorboard")
+    tensorboard_config = TensorBoardConfig(**tensorboard)
+    if type(tensorboard_config.enabled) is not bool:
+        raise ValueError("tensorboard.enabled must be a boolean")
+    _count(tensorboard_config.log_every_n_steps, "tensorboard.log_every_n_steps")
+
     return RunConfig(
         intent, device, raw["seed"], _path(path.parent, raw["output_dir"], "output_dir"),
-        data_config, model_config, TrainingConfig(**training), evaluation_config
+        data_config, model_config, TrainingConfig(**training), evaluation_config, tensorboard_config
     )
