@@ -1,0 +1,18 @@
+# Selection catalog candidate a-cpg.
+intent:
+  type: anchored
+  hmm: ../cpg_island.yaml
+  displacement: -2
+  # Symmetric 15% label noise distributed across the seven other states.
+  target_probs:
+    - [0.85, &noise 0.02142857142857143, *noise, *noise, *noise, *noise, *noise, *noise]
+    - [*noise, 0.85, *noise, *noise, *noise, *noise, *noise, *noise]
+    - [*noise, *noise, 0.85, *noise, *noise, *noise, *noise, *noise]
+    - [*noise, *noise, *noise, 0.85, *noise, *noise, *noise, *noise]
+    - [*noise, *noise, *noise, *noise, 0.85, *noise, *noise, *noise]
+    - [*noise, *noise, *noise, *noise, *noise, 0.85, *noise, *noise]
+    - [*noise, *noise, *noise, *noise, *noise, *noise, 0.85, *noise]
+    - [*noise, *noise, *noise, *noise, *noise, *noise, *noise, 0.85]
+data:
+  prefix_lengths: [16]
+  lookahead: 8

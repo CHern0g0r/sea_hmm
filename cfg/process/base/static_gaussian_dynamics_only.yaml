@@ -1,0 +1,32 @@
+# Selection catalog candidate b5-dynamics, using lookahead 32 for follow-up runs.
+intent:
+  type: static
+  components:
+    - type: continuous
+      num_states: 2
+      transition_probs:
+        - [0.55, 0.44999999999999996]
+        - [0.44999999999999996, 0.55]
+      emissions: &shared_emissions
+        means: [[-1.0, 0.0], [1.0, 0.0]]
+        stds: [[1.0, 1.0], [1.0, 1.0]]
+    - type: continuous
+      num_states: 2
+      transition_probs:
+        - [0.80, 0.19999999999999996]
+        - [0.19999999999999996, 0.80]
+      emissions: *shared_emissions
+    - type: continuous
+      num_states: 2
+      transition_probs:
+        - [0.95, 0.050000000000000044]
+        - [0.050000000000000044, 0.95]
+      emissions: *shared_emissions
+  prior: [0.3333333333333333, 0.3333333333333333, 0.3333333333333333]
+  target_probs:
+    - [0.85, 0.075, 0.075]
+    - [0.075, 0.85, 0.075]
+    - [0.075, 0.075, 0.85]
+data:
+  prefix_lengths: [8]
+  lookahead: 32

@@ -1,0 +1,11 @@
+# Selection catalog candidate a-gaussian.
+intent:
+  type: anchored
+  hmm: ../gaussian_regime_switching.yaml
+  displacement: -4
+  target_probs:
+    - [0.85, 0.15]
+    - [0.15, 0.85]
+data:
+  prefix_lengths: [128]
+  lookahead: 16

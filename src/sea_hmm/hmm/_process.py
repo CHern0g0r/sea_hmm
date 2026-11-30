@@ -65,6 +65,7 @@ class StateEmittingHMM:
         transition = transition.to(dtype=dtype)
         initial = initial.to(dtype=dtype)
         self._categorical = None
+        self.feature_shape = ()
         if categorical is not None:
             categorical = torch.as_tensor(categorical, dtype=torch.float64, device="cpu")
             if categorical.ndim != 2 or not categorical.shape[1]:
@@ -82,8 +83,10 @@ class StateEmittingHMM:
                 for values in gaussian
             )
             variances = stds.square()
-            if means.shape != (num_states,) or stds.shape != means.shape:
-                raise ValueError("provide one Gaussian mean and standard deviation per state")
+            if (means.ndim not in (1, 2) or means.shape[0] != num_states
+                    or not all(means.shape) or stds.shape != means.shape):
+                raise ValueError("provide matching Gaussian means and standard deviations for each state")
+            self.feature_shape = tuple(means.shape[1:])
             if not torch.isfinite(means).all() or not (
                 (stds > 0) & torch.isfinite(variances) & (variances > 0)
             ).all():
@@ -91,7 +94,7 @@ class StateEmittingHMM:
                     "Gaussian parameters must have finite means and positive finite variances in dtype"
                 )
             distributions = [
-                Normal(mean[None], variance[None], covariance_type="diag", frozen=True)
+                Normal(mean.reshape(-1), variance.reshape(-1), covariance_type="diag", frozen=True)
                 for mean, variance in zip(means, variances)
             ]
             self._means = means.to(device=device)
@@ -142,7 +145,7 @@ class StateEmittingHMM:
         width = max(lengths, default=0)
         observations, states = self._sample_paths(self._initial.expand(len(lengths), -1), width, generator)
         padding = torch.arange(width, device=self.device) >= lengths_tensor[:, None]
-        observations.masked_fill_(padding, 0)
+        observations.masked_fill_(padding.unsqueeze(-1) if self.feature_shape else padding, 0)
         states.masked_fill_(padding, -1)
         return TrajectoryBatch(observations, states, lengths_tensor)
 
@@ -150,7 +153,7 @@ class StateEmittingHMM:
         shape = (first_state_probs.shape[0], width)
         states = torch.empty(shape, device=self.device, dtype=torch.long)
         if states.numel() == 0:
-            return states.to(dtype=self.observation_dtype), states
+            return torch.empty((*shape, *self.feature_shape), device=self.device, dtype=self.observation_dtype), states
 
         states[:, 0] = torch.multinomial(first_state_probs, 1, generator=generator).squeeze(-1)
         for i in range(1, width):
@@ -161,7 +164,7 @@ class StateEmittingHMM:
             emission_probs = self._categorical[states.flatten()]
             observations = torch.multinomial(emission_probs, 1, generator=generator).reshape(shape)
         else:
-            noise = torch.randn(shape, device=self.device, dtype=self.dtype, generator=generator)
+            noise = torch.randn((*shape, *self.feature_shape), device=self.device, dtype=self.dtype, generator=generator)
             observations = self._means[states] + self._stds[states] * noise
         return observations, states
 
@@ -178,8 +181,8 @@ class StateEmittingHMM:
     def _track(
         self, observations: Tensor, lengths: Lengths | None, *, smoothing: bool
     ) -> Tensor:
-        observations, lengths = _prepare_observations(observations, lengths, self.device)
-        result = self._initial.new_zeros((*observations.shape, self.num_states))
+        observations, lengths = _prepare_observations(observations, lengths, self.device, self.feature_shape)
+        result = self._initial.new_zeros((*observations.shape[:2], self.num_states))
         for indices, emissions, forward, evidence in self._forward_groups(observations, lengths):
             if torch.isneginf(evidence).any():
                 raise ValueError("state posteriors require a nonzero sequence likelihood")
@@ -209,7 +212,7 @@ class StateEmittingHMM:
     @torch.no_grad()
     def log_likelihood(self, observations: Tensor, *, lengths: Lengths | None = None) -> Tensor:
         """Return one sequence log likelihood per row, including zero for an empty row."""
-        observations, lengths = _prepare_observations(observations, lengths, self.device)
+        observations, lengths = _prepare_observations(observations, lengths, self.device, self.feature_shape)
         result = self._initial.new_zeros(len(lengths))
         for indices, _, _, evidence in self._forward_groups(observations, lengths):
             result[indices] = evidence
@@ -239,16 +242,16 @@ class StateEmittingHMM:
         """Sample suffixes conditional on each prefix, with shape [batch, num_samples, k]."""
         _validate_count(k, "k")
         _validate_count(num_samples, "num_samples", minimum=1)
-        observations, lengths = _prepare_observations(observations, lengths, self.device)
+        observations, lengths = _prepare_observations(observations, lengths, self.device, self.feature_shape)
         evidence, next_probs = self._prefix_summary(observations, lengths)
         if torch.isneginf(evidence).any():
             raise ValueError("continuations require a nonzero prefix likelihood")
         starts = next_probs.repeat_interleave(num_samples, dim=0)
         suffixes, _ = self._sample_paths(starts, k, generator)
-        return suffixes.reshape(len(lengths), num_samples, k)
+        return suffixes.reshape(len(lengths), num_samples, k, *self.feature_shape)
 
     def _log_emissions(self, observations: Tensor) -> Tensor:
-        batch_size, width = observations.shape
+        batch_size, width = observations.shape[:2]
         if observations.is_complex() or observations.dtype == torch.bool:
             raise ValueError("observations must be real numbers")
         if self._categorical is not None:
@@ -259,7 +262,7 @@ class StateEmittingHMM:
                 raise ValueError(f"categorical observations must be integer IDs in [0, {num_symbols})")
             return self._log_categorical.T[observations.long()]
 
-        values = observations.to(dtype=self.dtype).reshape(-1, 1)
+        values = observations.to(dtype=self.dtype).reshape(batch_size * width, -1)
         if not torch.isfinite(values).all():
             raise ValueError("Gaussian observations must be finite in dtype")
         return torch.stack(

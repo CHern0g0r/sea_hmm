@@ -1,0 +1,12 @@
+# Selection catalog candidate a-mess3.
+intent:
+  type: anchored
+  hmm: ../mess3.yaml
+  displacement: -2
+  target_probs:
+    - [0.80, 0.10, 0.10]
+    - [0.10, 0.80, 0.10]
+    - [0.10, 0.10, 0.80]
+data:
+  prefix_lengths: [32]
+  lookahead: 32

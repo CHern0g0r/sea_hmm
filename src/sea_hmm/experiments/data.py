@@ -43,8 +43,9 @@ class Episodes:
     def from_sample(cls, batch: IntentBatch, width: int) -> "Episodes":
         trajectory = batch.trajectory
         padding = (0, width - trajectory.observations.shape[1])
+        observation_padding = (0, 0) * (trajectory.observations.ndim - 2) + padding
         return cls(
-            pad(trajectory.observations, padding),
+            pad(trajectory.observations, observation_padding),
             pad(trajectory.hidden_states, padding, value=-1),
             trajectory.lengths, batch.prefix_lengths, batch.latent_ids, batch.targets, batch.anchors
         )
@@ -135,6 +136,10 @@ def load_dataset(config: RunConfig) -> dict[str, Episodes]:
             if field == "anchors" and config.intent["type"] == "static" and values is None:
                 continue
             shape = (count, width) if field in ("observations", "hidden_states") else (count,)
+            if field == "observations":
+                process = config.intent.get("hmm") or config.intent["components"][0]
+                if isinstance(process["emissions"], dict):
+                    shape += (len(process["emissions"]["means"][0]),)
             if not isinstance(values, Tensor) or values.shape != shape:
                 raise ValueError(f"dataset {path} has invalid {name}.{field} shape")
         if not ((episodes.lengths == episodes.prefix_lengths + config.data.lookahead).all()

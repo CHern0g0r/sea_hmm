@@ -1,0 +1,15 @@
+# Shared Transformer baseline from the anchored Gaussian finalist at k=16.
+model:
+  type: transformer
+  width: 64
+  layers: 4
+  heads: 4
+  feedforward: 256
+  position: sinusoidal
+  causal: false
+  dropout: 0.0
+  normalize_continuous: true
+optimizer: adamw
+learning_rate: 0.0003
+weight_decay: 0.0
+scheduler: cosine_warmup

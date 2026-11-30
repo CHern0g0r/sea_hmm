@@ -111,6 +111,7 @@ def train_members(
     source_model = observation_model(intent)
     model_args = {
         "num_symbols": source_model.num_symbols,
+        "feature_shape": source_model.feature_shape,
         "num_targets": intent.target_probs.shape[1],
         "max_length": max(config.data.prefix_lengths) + config.data.lookahead,
         "anchored": config.intent["type"] == "anchored",

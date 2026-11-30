@@ -37,13 +37,15 @@ def _normalize_lengths(lengths: Lengths) -> tuple[int, ...]:
     return tuple(int(length) for length in lengths)
 
 
-def _prepare_observations(observations, lengths, device) -> tuple[Tensor, tuple[int, ...]]:
+def _prepare_observations(observations, lengths, device, feature_shape=()) -> tuple[Tensor, tuple[int, ...]]:
     observations = torch.as_tensor(observations, device=device)
-    if observations.ndim == 1:
+    if observations.ndim == 1 + len(feature_shape):
         observations = observations.unsqueeze(0)
-    if observations.ndim != 2:
+    if observations.ndim != 2 + len(feature_shape) or observations.shape[2:] != feature_shape:
+        if feature_shape:
+            raise ValueError(f"vector observations must end in feature shape {feature_shape}")
         raise ValueError("observations must have shape [length] or [batch, observation_width]")
-    batch_size, width = observations.shape
+    batch_size, width = observations.shape[:2]
     lengths = (width,) * batch_size if lengths is None else _normalize_lengths(lengths)
     if len(lengths) != batch_size or any(length > width for length in lengths):
         raise ValueError("lengths must give one valid observation length per batch row")

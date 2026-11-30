@@ -38,7 +38,7 @@ The optional `name` is a display label available as `model.name`. The type and m
 
 - `transition_probs[i][j]` is the probability of moving from state `i` to state `j`. The matrix must have `num_states` rows and columns, and each row must sum to one.
 - For `type: discrete`, `emissions[i][a]` is the probability that state `i` emits symbol ID `a`. Use one row per state and one column per symbol, with each row summing to one.
-- For `type: continuous`, each emission row is `[mean, standard_deviation]` for a scalar Gaussian. Standard deviations must be positive.
+- For `type: continuous`, use one `[mean, standard_deviation]` row per state for scalar observations. For vector observations, use an `emissions` mapping with `means` and `stds` matrices of shape `[state, feature]`. Vector Gaussians have diagonal covariance and positive standard deviations.
 - Set `initial_probs` to choose the initial state distribution. If omitted, the model uses the unique stationary distribution.
 
 The examples are [Mess3](cfg/process/mess3.yaml), [CpG Island Model](cfg/process/cpg_island.yaml), and [Gaussian Regime-Switching HMM](cfg/process/gaussian_regime_switching.yaml). Mess3 emits IDs `0–2`. CpG emits IDs `0–3` for `A, C, G, T`, with states `0–3` for background and `4–7` for island in the same base order.
@@ -63,6 +63,8 @@ suffixes = static.sample_continuations(observations, k=4, lengths=pair.prefix_le
 ```
 
 In the [anchored example](cfg/anchored_mess3.yaml), the intent is the hidden state at the end of the short prefix. The stored zero-based anchor selects that same state for both views. The anchor can also be configured as a fixed integer. In the [static example](cfg/static_mess3.yaml), the intent is the HMM component chosen for the whole episode. Its hidden path IDs are local to that component. Both constructions sample one target per episode from the configured `target_probs` row for that intent.
+
+Use `displacement` to set an anchor relative to the end of the prefix. A positive value moves the anchor earlier and a negative value moves it into the future. If the anchor is beyond the observed trajectory, the sampled target still uses its hidden state. The oracle propagates the last filtered state distribution to the anchor.
 
 Experiment HMMs can be specified inline or loaded from a file relative to the experiment YAML. An anchored experiment needs one `target_probs` row per state. A static experiment needs one row per component, and all components must share the observation space. Loaders accept `device` and `dtype` arguments. To reproduce samples, pass a `torch.Generator(device=model.device).manual_seed(42)` to the sampling methods for that device.
 
@@ -106,3 +108,49 @@ uv run --locked tensorboard --logdir runs --host 127.0.0.1
 ```
 
 For a SLURM run, download the job's `tensorboard/` directory from its artifact directory and point `--logdir` at the local copy. Open the loopback address printed by TensorBoard in your browser. Set `enabled: false` under `tensorboard` to disable tracking.
+
+## Run the selection suite on Nils
+
+[The selection catalog](cfg/selection.yaml) defines the production sweep and a small smoke profile. Production runs the oracle gates before creating any neural training tasks. A `stage1_failed` report lists the missing groups. A final `unresolved` report identifies unsupported operating points, split sizes, or model gates. The smoke profile uses small deterministic seeds and fallback selections to exercise every stage.
+
+### Local smoke
+
+```bash
+suite=$(mktemp -d /tmp/sea-hmm-selection.XXXXXX)
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+uv run --locked python -m sea_hmm.selection --root "$suite" prepare --profile smoke
+for phase in oracle search repeat scale sizing refit benchmark test; do
+    uv run --locked python -m sea_hmm.selection --root "$suite" work
+    uv run --locked python -m sea_hmm.selection --root "$suite" collect
+done
+```
+
+The final `report.json` links the decisions through the three stage manifests. `oracle.csv` and `scaling.csv` are the sources for the SVG plots. Each task directory contains its configuration, metrics, and validation or test episode scores where applicable.
+
+### Slurm
+
+The `sea_hmm` project in the `scripts-sea_hmm` worktree points at this checkout. Its Slurm scripts live under `projects/sea_hmm/scr/` and invoke the [experiment launcher](scr/selection.sh) from this checkout. Keep both repositories clean and synchronized with their Git upstreams before transferring.
+
+```bash
+scripts=/home/chernogor/workspace/local/scripts-sea_hmm
+"$scripts/myhpc/cli.py" sync nils sea_hmm "$scripts/projects/sea_hmm/scr/selection-smoke.slurm"
+"$scripts/myhpc/cli.py" start nils sea_hmm "$scripts/projects/sea_hmm/scr/selection-smoke.slurm"
+```
+
+After sync, record both Git revisions and the cluster paths in the smoke experiment's artifact `README.md` before submitting so the job can include them in suite provenance. Smoke output is under `agent/art/sea_hmm/sea-hmm-selection-smoke/suites/smoke-<job-id>`. Check for a complete report, three stage manifests, and CUDA benchmark results. Use the smoke timing and peak CUDA memory in the per-trial records to refine the production allocation.
+
+For production, sync `selection-oracle.slurm` and `selection-gpu.slurm` to the same `sea-hmm-selection` artifact directory. Run the oracle script first and rerun it if the phase has outstanding oracle tasks. Once it publishes the search queue, run the GPU script with up to four workers, accounting for your other Nils jobs. After each GPU phase, run the oracle script to collect results and publish the next phase. The production suite defaults to `suites/production-v1`. Use a new suite ID in the wrappers when source or configuration changes. The worker uses filesystem claims and resumes unfinished training at the next epoch after its checkpoint. A new worker with an abandoned claim checks Slurm before resuming it.
+
+### One-command predictor sweep
+
+The Stage 2 sweep uses the five fixed candidates in `cfg/selection.yaml` and trains separate models at lookaheads 2, 4, 8, 16, and 32. Use a fresh suite ID for each submission. Both the experiment and scripts branches need to be clean and pushed before launch.
+
+```bash
+launcher=/home/chernogor/workspace/local/scripts-sea_hmm/projects/sea_hmm/scr/launch_predictor_sweep.py
+python3 "$launcher" predictor-smoke-v1 --profile smoke
+python3 "$launcher" predictor-sweep-v1
+```
+
+Inspect the smoke report before launching production. Smoke exercises a Slurm requeue and checks the longest input against the four-shard memory budget. The production command queues preparation, four search workers, promotion, four repeat workers, benchmarking, and reporting. After it prints the final report job ID, the chain continues on Nils. To finish a partially submitted chain, rerun the same invocation with its original suite ID. Pass `--force` when replacing differing remote files is intended.
+
+Results appear under `agent/art/sea_hmm/sea-hmm-predictor-sweep/suites/<suite-id>/`. Start with `report.md` for the five lookahead comparisons and `report.json` for complete metrics, job IDs, and checkpoint locations. The suite records unfinished work if a job exhausts its retry budget.
