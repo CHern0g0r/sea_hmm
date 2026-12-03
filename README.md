@@ -73,12 +73,12 @@ Conditional sampling returns suffixes shaped `[batch, num_samples, k]`. For shor
 ## Run a SEA experiment
 
 ```sh
-uv run --locked python -m sea_hmm.experiments generate cfg/experiments/static_mess3_transformer.yaml
-uv run --locked python -m sea_hmm.experiments run cfg/experiments/static_mess3_transformer.yaml
-uv run --locked python -m sea_hmm.experiments run cfg/experiments/anchored_gaussian_lstm.yaml
+uv run --locked python -m sea_hmm.experiments generate cfg/exp/mock/static_mess3_transformer.yaml
+uv run --locked python -m sea_hmm.experiments run cfg/exp/mock/static_mess3_transformer.yaml
+uv run --locked python -m sea_hmm.experiments run cfg/exp/mock/anchored_gaussian_lstm.yaml
 ```
 
-The [static recipe](cfg/experiments/static_mess3_transformer.yaml) trains a four-layer, one-head Transformer on two Mess3 components with three target labels. The [anchored recipe](cfg/experiments/anchored_gaussian_lstm.yaml) trains an LSTM on scalar observations with a feature marking the anchor position. Both train on short and extended views of each episode with the same sampled target.
+The [static recipe](cfg/exp/mock/static_mess3_transformer.yaml) trains a four-layer, one-head Transformer on two Mess3 components with three target labels. The [anchored recipe](cfg/exp/mock/anchored_gaussian_lstm.yaml) trains an LSTM on scalar observations with a feature marking the anchor position. Both train on short and extended views of each episode with the same sampled target.
 
 Set `data.mode` to `pre_generated` and run `generate` once to reuse a dataset. Set it to `online` for fresh training episodes each epoch and fixed validation and test splits. The YAML's `prefix_lengths` are sampled uniformly per episode and `lookahead` determines the additional length. Paths are relative to the YAML files that declare them. Set `device: cpu` for CPU execution, or leave `device: auto` to use CUDA when available.
 
@@ -154,3 +154,45 @@ python3 "$launcher" predictor-sweep-v1
 Inspect the smoke report before launching production. Smoke exercises a Slurm requeue and checks the longest input against the four-shard memory budget. The production command queues preparation, four search workers, promotion, four repeat workers, benchmarking, and reporting. After it prints the final report job ID, the chain continues on Nils. To finish a partially submitted chain, rerun the same invocation with its original suite ID. Pass `--force` when replacing differing remote files is intended.
 
 Results appear under `agent/art/sea_hmm/sea-hmm-predictor-sweep/suites/<suite-id>/`. Start with `report.md` for the five lookahead comparisons and `report.json` for complete metrics, job IDs, and checkpoint locations. The suite records unfinished work if a job exhausts its retry budget.
+
+## Run Experiment 2
+
+List the 40 production cells or run the 20-cell CPU smoke matrix from this checkout.
+
+```bash
+uv run --locked python -m sea_hmm.experiments.exp2 list
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 uv run --locked python -m sea_hmm.experiments.exp2 \
+    smoke --root "$(mktemp -d /tmp/sea-hmm-exp2.XXXXXX)" --attempt local --device cpu
+```
+
+Each production cell uses the configured base process and model. The training set is the first `N` episodes of a shared per-process cohort. Validation and test use independent streams, and evaluation uses a separate CPU stream for the 128 HMM continuations. Member 0 supplies both single-model estimates. The two endpoint sizes also report the three-member ensemble estimates. Scores are in nats.
+
+### Experiment 2 on Nils
+
+With both Git worktrees clean and matching upstream, sync the smoke script, record the Git revisions in the remote artifact README, and launch the smoke and timing pilots. Each pilot fits all three members for one epoch and evaluates the full test cohort on the longest process.
+
+```bash
+scripts=/home/chernogor/workspace/local/scripts-sea_hmm
+hpc="$scripts/myhpc/cli.py"
+jobs="$scripts/projects/sea_hmm/scr"
+"$hpc" sync nils sea_hmm "$jobs/nils_exp2_smoke.slurm"
+"$hpc" start nils sea_hmm "$jobs/nils_exp2_smoke.slurm"
+"$hpc" start nils sea_hmm "$jobs/nils_exp2_smoke.slurm" --arg pilot --arg lstm
+"$hpc" start nils sea_hmm "$jobs/nils_exp2_smoke.slurm" --arg pilot --arg transformer
+```
+
+Under the remote `agent/art/sea_hmm/sea-hmm-exp2` directory, check the smoke summary in `validation/smoke/<job-id>` and the per-model timing and peak GPU memory in `validation/pilot/cells`. Use the measured one-epoch training time, the 100-epoch cap, and evaluation time to confirm or revise the worker's provisional 24-hour request before syncing it.
+
+Submit one worker job per row from `list`, using the same suite ID throughout. Keep within four running jobs and twenty queued or running jobs on Nils. For example, the following submits one cell.
+
+```bash
+"$hpc" sync nils sea_hmm "$jobs/nils_exp2_worker.slurm"
+"$hpc" start nils sea_hmm "$jobs/nils_exp2_worker.slurm" --job-id-only \
+    --arg exp2-v1 --arg anchored_cpg --arg lstm --arg 100
+```
+
+Each retry gets a separate Slurm job directory. On a machine with access to the suite artifacts, run the following command. It selects the latest complete attempt per cell, checks for all expected checkpoints, and writes `summary.json`. Its exit status is 1 while any cell is missing.
+
+```bash
+uv run --locked python -m sea_hmm.experiments.exp2 summarize --root /path/to/suites/exp2-v1
+```

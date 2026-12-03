@@ -1,10 +1,10 @@
-intent: ../static_mess3.yaml
+intent: ../../static_mess3.yaml
 device: auto
 seed: 42
-output_dir: ../../runs/static_mess3_transformer
+output_dir: ../../../runs/static_mess3_transformer
 data:
   mode: pre_generated
-  dataset_path: ../../runs/datasets/static_mess3.pt
+  dataset_path: ../../../runs/datasets/static_mess3.pt
   prefix_lengths: [8, 16, 32]
   lookahead: 3
   train_size: 4096

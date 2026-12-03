@@ -38,6 +38,10 @@ class TrainingConfig:
     batch_size: int
     learning_rate: float
     ensemble_size: int
+    optimizer: str = "adamw"
+    weight_decay: float = 0.01
+    scheduler: str = "constant"
+    patience: int | None = None
 
 
 @dataclass(frozen=True)
@@ -93,7 +97,11 @@ def _path(base: Path, value: object, name: str) -> Path:
 
 def load_run_config(path: Path) -> RunConfig:
     path = path.resolve()
-    raw = _mapping(_read_yaml(path), "run config")
+    return parse_run_config(_read_yaml(path), path.parent)
+
+
+def parse_run_config(raw: object, base: Path) -> RunConfig:
+    raw = _mapping(raw, "run config")
     _check_keys(
         raw, {"intent", "seed", "output_dir", "data", "model", "training", "evaluation"},
         {"device", "tensorboard"}, "run config"
@@ -101,8 +109,8 @@ def load_run_config(path: Path) -> RunConfig:
     _count(raw["seed"], "seed", 0)
     definition = raw["intent"]
     intent = (
-        _resolve_experiment(definition, path.parent) if isinstance(definition, dict)
-        else _read_experiment(_path(path.parent, definition, "intent"))
+        _resolve_experiment(definition, base) if isinstance(definition, dict)
+        else _read_experiment(_path(base, definition, "intent"))
     )
     device_name = raw.get("device", "auto")
     if device_name == "auto":
@@ -129,7 +137,7 @@ def load_run_config(path: Path) -> RunConfig:
     if intent["type"] == "anchored" and intent.get("displacement") is not None:
         if type(intent["displacement"]) is not int or intent["displacement"] >= min(prefix_lengths):
             raise ValueError("displacement must be an integer that places the anchor at or after position zero")
-    data_config = DataConfig(**{**data, "dataset_path": _path(path.parent, data["dataset_path"], "dataset_path")})
+    data_config = DataConfig(**{**data, "dataset_path": _path(base, data["dataset_path"], "dataset_path")})
 
     model = _mapping(raw["model"], "model")
     _check_keys(model, {"type", "width", "layers", "dropout"},
@@ -155,12 +163,23 @@ def load_run_config(path: Path) -> RunConfig:
         raise ValueError("bidirectional pooling requires an anchored LSTM")
 
     training = _mapping(raw["training"], "training")
-    _check_keys(training, {"epochs", "batch_size", "learning_rate", "ensemble_size"}, set(), "training")
+    _check_keys(training, {"epochs", "batch_size", "learning_rate", "ensemble_size"},
+                {"optimizer", "weight_decay", "scheduler", "patience"}, "training")
     for name in ("epochs", "batch_size", "ensemble_size"):
         _count(training[name], f"training.{name}")
     learning_rate = training["learning_rate"]
     if type(learning_rate) not in (int, float) or not isfinite(learning_rate) or learning_rate <= 0:
         raise ValueError("training.learning_rate must be finite and positive")
+    training_config = TrainingConfig(**training)
+    if training_config.optimizer not in ("adam", "adamw", "rmsprop"):
+        raise ValueError("training.optimizer must be adam, adamw, or rmsprop")
+    if training_config.scheduler not in ("constant", "plateau", "cosine", "cosine_warmup"):
+        raise ValueError("training.scheduler must be constant, plateau, cosine, or cosine_warmup")
+    decay = training_config.weight_decay
+    if type(decay) not in (int, float) or not isfinite(decay) or decay < 0:
+        raise ValueError("training.weight_decay must be finite and nonnegative")
+    if training_config.patience is not None:
+        _count(training_config.patience, "training.patience")
 
     evaluation = _mapping(raw["evaluation"], "evaluation")
     _check_keys(
@@ -188,6 +207,6 @@ def load_run_config(path: Path) -> RunConfig:
     _count(tensorboard_config.log_every_n_steps, "tensorboard.log_every_n_steps")
 
     return RunConfig(
-        intent, device, raw["seed"], _path(path.parent, raw["output_dir"], "output_dir"),
-        data_config, model_config, TrainingConfig(**training), evaluation_config, tensorboard_config
+        intent, device, raw["seed"], _path(base, raw["output_dir"], "output_dir"),
+        data_config, model_config, training_config, evaluation_config, tensorboard_config
     )

@@ -21,7 +21,7 @@ from sea_hmm.experiments.sea import _score_extensions, continuation_terms, entro
 from sea_hmm.hmm import StateEmittingHMM
 
 
-RECIPES = Path(__file__).resolve().parents[1] / "cfg" / "experiments"
+RECIPES = Path(__file__).resolve().parents[1] / "cfg" / "exp" / "mock"
 
 
 def _small_recipe(tmp_path, name, mode, device="cpu"):
