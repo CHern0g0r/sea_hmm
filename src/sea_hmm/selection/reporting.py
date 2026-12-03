@@ -15,7 +15,7 @@ def write_table(path, rows):
     atomic(path, lambda stream: stream.write(out.getvalue().encode()))
 
 
-def line_plot(path, title, x_label, y_label, series, *, log_x=False):
+def line_plot(path, title, x_label, y_label, series, *, log_x=False, continuous_x=False):
     """Render a static line chart alongside its source CSV."""
     from math import log10
 
@@ -50,8 +50,14 @@ def line_plot(path, title, x_label, y_label, series, *, log_x=False):
         y = lower + (upper - lower) * i / 4
         svg.append(f'<path d="M{left},{py(y):.2f} H{right}" stroke="#ddd"/>'
                    f'<text x="61" y="{py(y) + 4:.2f}" text-anchor="end">{y:.3g}</text>')
-    for x in xs:
-        svg.append(f'<text x="{px(x):.2f}" y="279" text-anchor="middle">{x}</text>')
+    ticks = [(x, str(x)) for x in xs]
+    if continuous_x and len(xs) > 1:
+        minimum, maximum = transform(xs[0]), transform(xs[-1])
+        tick_positions = [minimum + (maximum - minimum) * i / 5 for i in range(6)]
+        tick_values = [10**value if log_x else value for value in tick_positions]
+        ticks = [(value, f"{value:.3g}") for value in tick_values]
+    for x, label in ticks:
+        svg.append(f'<text x="{px(x):.2f}" y="279" text-anchor="middle">{label}</text>')
     for i, (label, values) in enumerate(sorted(series.items())):
         color = f'hsl({(i * 137.5) % 360:.1f},65%,38%)'
         points = " ".join(f"{px(x):.2f},{py(y):.2f}" for x, y in sorted(values))
