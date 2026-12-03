@@ -220,24 +220,44 @@ def run_cell(case: BaseCase, cell: Cell, base_model: dict, profile: str, seed: i
     print(f"Metrics written to {output / 'metrics.json'}", flush=True)
 
 
+def completed_attempt(cell: Cell, expected: str, profile: str, root: Path) -> dict | None:
+    attempts = sorted((root / cell.path).glob("*/metrics.json"),
+                      key=lambda path: (path.stat().st_mtime_ns, path.parent.name), reverse=True)
+    for path in attempts:
+        metrics = read(path)
+        if (metrics.get("design_id") != expected or metrics.get("cell") != asdict(cell)
+                or metrics.get("profile") != profile):
+            continue
+        artifacts = ["resolved.yaml", "per_episode.csv", "training_history.json"]
+        artifacts.extend(f"checkpoints/member_{member}.pt" for member in range(cell.members))
+        if all((path.parent / artifact).is_file() for artifact in artifacts):
+            return {"metrics_path": str(path.relative_to(root)), **metrics}
+    return None
+
+
+def run_process(cells: list[Cell], case: BaseCase, base_model: dict, profile: str, seed: int,
+                root: Path, attempt: str, device: str) -> None:
+    expected = design_id(case, base_model, profile, seed)
+    for cell in cells:
+        directory = root / cell.path
+        directory.mkdir(parents=True, exist_ok=True)
+        with lock(directory / ".run.lock"):
+            completed = completed_attempt(cell, expected, profile, root)
+            if completed is not None:
+                print(f"Using completed {completed['metrics_path']}", flush=True)
+                continue
+            run_cell(case, cell, base_model, profile, seed, root, attempt, device)
+
+
 def summarize(cells: list[Cell], cases: dict, models: dict, profile: str, seed: int, root: Path) -> dict:
     completed, missing = [], []
     for cell in cells:
         expected = design_id(cases[cell.process], models[cell.model], profile, seed)
-        attempts = sorted((root / cell.path).glob("*/metrics.json"),
-                          key=lambda path: (path.stat().st_mtime_ns, path.parent.name), reverse=True)
-        for path in attempts:
-            metrics = read(path)
-            if (metrics.get("design_id") != expected or metrics.get("cell") != asdict(cell)
-                    or metrics.get("profile") != profile):
-                continue
-            artifacts = ["resolved.yaml", "per_episode.csv", "training_history.json"]
-            artifacts.extend(f"checkpoints/member_{member}.pt" for member in range(cell.members))
-            if all((path.parent / artifact).is_file() for artifact in artifacts):
-                completed.append({"metrics_path": str(path.relative_to(root)), **metrics})
-                break
-        else:
+        result = completed_attempt(cell, expected, profile, root)
+        if result is None:
             missing.append(asdict(cell))
+        else:
+            completed.append(result)
     summary = {"profile": profile, "seed": seed, "expected_cells": len(cells), "completed": completed,
                "missing": missing, "status": "incomplete" if missing else "complete"}
     save_json(root / "summary.json", summary)
@@ -251,15 +271,16 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="List process, model, training size, and ensemble size as TSV")
-    for command in ("run", "smoke", "summarize"):
+    for command in ("run", "run-process", "smoke", "summarize"):
         sub = commands.add_parser(command)
         sub.add_argument("--root", type=Path, required=True)
-        if command in ("run", "smoke"):
+        if command != "summarize":
             sub.add_argument("--device", choices=("cpu", "cuda", "auto"), default="auto")
             sub.add_argument("--attempt", required=True)
-        if command == "run":
+        if command in ("run", "run-process"):
             sub.add_argument("process")
             sub.add_argument("model", choices=MODELS)
+        if command == "run":
             sub.add_argument("train_size", type=int)
     args = parser.parse_args()
     try:
@@ -275,18 +296,24 @@ def main() -> None:
 
         models = {name: _read_yaml(args.config_root / "models" / "base" / f"{name}.yaml") for name in MODELS}
         root = args.root.resolve()
-        if args.command in ("run", "smoke"):
+        if args.command != "summarize":
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.attempt):
                 raise ValueError("attempt must begin with a letter or digit and contain only letters, digits, ., _, or -")
-            if args.command == "run":
-                selected = [cell for cell in cells if (cell.process, cell.model, cell.train_size)
-                            == (args.process, args.model, args.train_size)]
+            if args.command in ("run", "run-process"):
+                selected = [cell for cell in cells if (cell.process, cell.model) == (args.process, args.model)]
+                if args.command == "run":
+                    selected = [cell for cell in selected if cell.train_size == args.train_size]
                 if not selected:
-                    raise ValueError(f"requested cell is absent from the {profile} matrix")
+                    raise ValueError(f"requested configuration is absent from the {profile} matrix")
             else:
                 selected = cells
-            for cell in selected:
-                run_cell(cases[cell.process], cell, models[cell.model], profile, args.seed, root, args.attempt, args.device)
+            if args.command == "run-process":
+                run_process(selected, cases[args.process], models[args.model], profile,
+                            args.seed, root, args.attempt, args.device)
+            else:
+                for cell in selected:
+                    run_cell(cases[cell.process], cell, models[cell.model], profile,
+                             args.seed, root, args.attempt, args.device)
         if args.command in ("smoke", "summarize"):
             summary = summarize(cells, cases, models, profile, args.seed, root)
             print(f"{len(summary['completed'])}/{len(cells)} cells complete. Summary at {root / 'summary.json'}")

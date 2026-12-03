@@ -181,18 +181,18 @@ jobs="$scripts/projects/sea_hmm/scr"
 "$hpc" start nils sea_hmm "$jobs/nils_exp2_smoke.slurm" --arg pilot --arg transformer
 ```
 
-Under the remote `agent/art/sea_hmm/sea-hmm-exp2` directory, check the smoke summary in `validation/smoke/<job-id>` and the per-model timing and peak GPU memory in `validation/pilot/cells`. Use the measured one-epoch training time, the 100-epoch cap, and evaluation time to confirm or revise the worker's provisional 24-hour request before syncing it.
+Under the remote `agent/art/sea_hmm/sea-hmm-exp2` directory, the smoke results are in `validation/smoke/<job-id>` and the training time, evaluation time, and peak GPU memory are in `validation/pilot/cells`. The previous longest-process pilots used about 636 MiB of peak allocated CUDA memory for the LSTM and 576 MiB for the Transformer. The worker requests one shard for both workers and retains a 24-hour wall time.
 
-Submit one worker job per row from `list`, using the same suite ID throughout. Keep within four running jobs and twenty queued or running jobs on Nils. For example, the following submits one cell.
+Submit the production suite as one Slurm array with five process tasks and a four-task concurrency cap. Each process task runs one LSTM worker and one Transformer worker concurrently. Each worker handles all four training sizes in order and gets four CPU threads. The two workers share the task's GPU shard and the process's fixed cohort.
 
 ```bash
-"$hpc" sync nils sea_hmm "$jobs/nils_exp2_worker.slurm"
-"$hpc" start nils sea_hmm "$jobs/nils_exp2_worker.slurm" --job-id-only \
-    --arg exp2-v1 --arg anchored_cpg --arg lstm --arg 100
+bash "$jobs/launch_exp2.sh" exp2-v2
 ```
 
-Each retry gets a separate Slurm job directory. On a machine with access to the suite artifacts, run the following command. It selects the latest complete attempt per cell, checks for all expected checkpoints, and writes `summary.json`. Its exit status is 1 while any cell is missing.
+The launcher syncs through `myhpc` and prints the array job ID. Use `--force` when replacing differing remote files is intended. Repeating the same command returns the original submission. To retry incomplete cells in the same suite, pass `--retry-after ARRAY_JOB_ID` with the most recent array ID. The retry waits for that array to finish, skips compatible cells with complete artifacts, and writes new attempts to separate Slurm job directories.
+
+On a machine with access to the suite artifacts, run the following command to select the latest complete attempt per cell and write `summary.json`. Its exit status is 1 while any cell is missing.
 
 ```bash
-uv run --locked python -m sea_hmm.experiments.exp2 summarize --root /path/to/suites/exp2-v1
+uv run --locked python -m sea_hmm.experiments.exp2 summarize --root /path/to/suites/exp2-v2
 ```

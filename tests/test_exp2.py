@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,32 @@ def test_production_matrix_and_pilot():
             assert [(cell.train_size, cell.members) for cell in cells if (cell.process, cell.model)
                     == (case.name, model)] == [(100, 3), (1000, 1), (10_000, 1), (100_000, 3)]
     assert {cell.process for cell in exp2.matrix(cases, "pilot")} == {"anchored_gaussian"}
+
+
+def test_process_worker_skips_complete_cells_and_retries_missing_checkpoints(tmp_path, monkeypatch):
+    case = exp2.load_base_cases(CONFIG_ROOT)[0]
+    base = _read_yaml(CONFIG_ROOT / "models" / "base" / "lstm.yaml")
+    cells = [cell for cell in exp2.matrix([case], "smoke") if cell.model == "lstm"]
+    expected = exp2.design_id(case, base, "smoke", 42)
+
+    for cell in cells:
+        output = tmp_path / cell.path / "previous"
+        (output / "checkpoints").mkdir(parents=True)
+        for path in ("resolved.yaml", "per_episode.csv", "training_history.json"):
+            (output / path).touch()
+        count = cell.members - int(cell == cells[-1])
+        for member in range(count):
+            (output / "checkpoints" / f"member_{member}.pt").touch()
+        exp2.save_json(output / "metrics.json", {"cell": asdict(cell), "profile": "smoke", "design_id": expected})
+
+    ran = []
+    monkeypatch.setattr(exp2, "run_cell", lambda case, cell, *args: ran.append(cell))
+    exp2.run_process(cells, case, base, "smoke", 42, tmp_path, "retry", "cpu")
+
+    assert ran == [cells[-1]]
+    summary = exp2.summarize(cells, {case.name: case}, {"lstm": base}, "smoke", 42, tmp_path)
+    assert summary["completed"][0]["cell"] == asdict(cells[0])
+    assert summary["missing"] == [asdict(cells[-1])]
 
 
 def test_fixed_cohorts_suffixes_and_anchors(tmp_path, monkeypatch):

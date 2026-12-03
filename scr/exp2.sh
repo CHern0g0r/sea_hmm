@@ -10,14 +10,14 @@ art="$remote_root/art/sea_hmm/$SLURM_JOB_NAME"
 mode=${1:-}
 if [[ $# -gt 0 ]]; then shift; fi
 case "$mode" in
-    worker)
-        if [[ $# != 4 || ! $1 =~ ^[[:alnum:]][[:alnum:]_.-]*$ ]]; then
-            echo "Usage: $0 worker SUITE PROCESS MODEL TRAIN_SIZE" >&2
+    process)
+        if [[ $# != 1 || ! $1 =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+            echo "Usage: $0 process SUITE" >&2
             exit 2
         fi
+        : "${SLURM_ARRAY_TASK_ID:?a Slurm array task ID is required}"
+        : "${SLURM_ARRAY_TASK_COUNT:?a Slurm array task count is required}"
         suite=$1
-        shift
-        args=(run --root "$art/suites/$suite" "$@")
         ;;
     smoke)
         if [[ $# != 0 ]]; then
@@ -33,7 +33,7 @@ case "$mode" in
         fi
         ;;
     *)
-        echo "Usage: $0 {worker|smoke|pilot} [arguments]" >&2
+        echo "Usage: $0 {process|smoke|pilot} [arguments]" >&2
         exit 2
         ;;
 esac
@@ -58,6 +58,28 @@ mkdir -p "$art/environments"
 ) 9>"$art/environments/$lock_hash.lock"
 
 runner=("$UV_PROJECT_ENVIRONMENT/bin/python" -u -m sea_hmm.experiments.exp2 --config-root "$code/cfg")
+if [[ $mode == process ]]; then
+    process_names=$("${runner[@]}" list | cut -f1 | uniq)
+    mapfile -t processes <<< "$process_names"
+    if [[ -z $process_names || ${#processes[@]} -ne $SLURM_ARRAY_TASK_COUNT ||
+          $SLURM_ARRAY_TASK_ID -ge ${#processes[@]} ]]; then
+        echo "SLURM array indices must match the Experiment 2 process list." >&2
+        exit 2
+    fi
+    process=${processes[$SLURM_ARRAY_TASK_ID]}
+    args=(run-process --root "$art/suites/$suite" --attempt "$SLURM_JOB_ID" --device cuda "$process")
+    export OMP_NUM_THREADS=$((OMP_NUM_THREADS / 2))
+    export MKL_NUM_THREADS="$OMP_NUM_THREADS"
+    echo "Running $process with one worker per architecture ($OMP_NUM_THREADS CPU threads each)."
+    "${runner[@]}" "${args[@]}" lstm &
+    lstm_pid=$!
+    "${runner[@]}" "${args[@]}" transformer &
+    transformer_pid=$!
+    status=0
+    wait "$lstm_pid" || status=$?
+    wait "$transformer_pid" || status=$?
+    exit "$status"
+fi
 if [[ $mode == pilot ]]; then
     pilot_cells=$("${runner[@]}" --profile pilot list)
     IFS=$'\t' read -r process model train_size _ < <(awk -v model="$1" '$2 == model' <<< "$pilot_cells")
