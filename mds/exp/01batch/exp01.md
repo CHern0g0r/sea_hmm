@@ -2,7 +2,7 @@
 
 **Nils Slurm job `101211`** · 3 December 2026 · completed in 6 min 57 s.
 
-Anchored and static Mess3 show different convergence on the same prefixes. Anchored Mess3 recovers **46.55%** of specification uncertainty by about $k=8$, with a positive limiting gap. Static Mess3 recovers **62.05%** by $k=128$ and is still improving. Among the base processes, the mean-separated Gaussian mixture comes closest to full recovery at **99.13%**. All **120,000 exact per-prefix checks** passed.
+Anchored and static Mess3 show different convergence on the same prefixes. Anchored Mess3 recovers **46.55%** of specification uncertainty by about $k=8$, with a positive limiting gap. Static Mess3 recovers **62.05%** by $k=128$ and is still improving. Among the base processes, the mean-separated Gaussian mixture comes closest to full recovery at **99.13%**. All **120,000 exact per-prefix checks** passed. The follow-up [temperature sweep](#target-head-temperature-sweep) found that absolute gain falls to zero at the uniform target head, while the recovered fraction stays within 2.14 percentage points across the finite grid.
 
 ## Setup and estimators
 
@@ -107,7 +107,73 @@ The table reports mean values in nats. The identity head has positive specificat
 | Anchored Mess3, shared-prefix pair | 0.5267 | 0.1784 | 0.0831 | 0.3744 | 0.1665 |
 | Static Mess3, shared-prefix pair | 0.5267 | 0.2541 | 0.1577 | 0.5114 | 0.3232 |
 
-The full residual-isolation study in the batch plan calls for a temperature sweep and a blind-spot head with identical rows for a confusable state pair. Those controls remain unmeasured in job 101211. [Residual-isolation proposal](../01batch_exp_30_11.md#1-tightness-asymptotics-and-structural-blind-spots)
+### Target-head temperature sweep
+
+**Nils Slurm job 101428** · 3 December 2026 · completed in 1 min 36 s.
+
+The sweep used each base process's configured lookahead and held the HMM, prefixes, and continuations fixed across temperatures. Anchored CpG used $k=8$, anchored Gaussian used $k=16$, and the other three processes used $k=32$. Each process contributed 5,000 prefixes and 256 conditional rollouts per prefix, with seed 42. For finite positive $\tau$, each target-head row was transformed as $p_\tau(y\mid z)\propto p(y\mid z)^{1/\tau}$. The endpoints were the identity head at $\tau=0$ and the uniform head at $\tau=\infty$. The configured head is at $\tau=1$. [Sweep implementation](../../../src/sea_hmm/selection/residual_temperature.py)
+
+#### Absolute gain and residual uncertainty
+
+![Mean specification uncertainty and lookahead gain across temperatures for all five base processes](figures/exp01-temperature-gain.png)
+
+*Figure 4. Mean specification uncertainty and lookahead gain in nats. The horizontal axis gives equal spacing to successive grid values, with selected temperatures labeled. Vertical scales vary by process.*
+
+Mean $R_{\mathrm{res}}$ increased at every temperature step in all five processes. Mean $R_{\mathrm{spec}}$ and absolute gain $\overline{L_k}$ decreased at every step. At $\tau=8$, the gain was about **0.67% to 1.00%** of the identity-head gain, depending on the process. At the uniform endpoint the target is independent of intent, both specification uncertainty and lookahead gain were zero to numerical precision, and mean residual uncertainty reached $\log|Y|$. For these symmetric heads, warming is equivalent to randomly replacing a colder head’s output with a uniform label. The data-processing inequality predicts the decline in both target–intent information and lookahead gain.
+
+**Mean lookahead gain $\overline{L_k}$ in nats**
+
+| Temperature | CpG | Anchored Gaussian | Anchored Mess3 | Mean-separated Gaussian | Dynamics-only Gaussian |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 1.4242 | 0.4191 | 0.5573 | 0.4903 | 0.4308 |
+| 0.25 | 1.4241 | 0.4147 | 0.5553 | 0.4897 | 0.4305 |
+| 0.5 | 1.3985 | 0.3319 | 0.4705 | 0.4488 | 0.3986 |
+| 0.75 | 1.2318 | 0.2270 | 0.3268 | 0.3485 | 0.3119 |
+| 1 | 0.9560 | 0.1548 | 0.2195 | 0.2529 | 0.2263 |
+| 1.5 | 0.4978 | 0.0806 | 0.1089 | 0.1355 | 0.1202 |
+| 2 | 0.2697 | 0.0481 | 0.0626 | 0.0802 | 0.0706 |
+| 3 | 0.1053 | 0.0224 | 0.0277 | 0.0362 | 0.0315 |
+| 4 | 0.0537 | 0.0128 | 0.0154 | 0.0202 | 0.0175 |
+| 8 | 0.0112 | 0.0032 | 0.0037 | 0.0049 | 0.0042 |
+| ∞ | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+
+**Mean prefix residual uncertainty $\overline{R_{\mathrm{res}}}$ in nats**
+
+| Temperature | CpG | Anchored Gaussian | Anchored Mess3 | Mean-separated Gaussian | Dynamics-only Gaussian |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 0.00000 | 0.00000 | 0.00000 | 0.00000 | 0.00000 |
+| 0.25 | 0.00004 | 0.00769 | 0.00455 | 0.00130 | 0.00130 |
+| 0.5 | 0.03704 | 0.13544 | 0.15680 | 0.08990 | 0.08990 |
+| 0.75 | 0.29189 | 0.30270 | 0.42585 | 0.31142 | 0.31142 |
+| 1 | 0.71460 | 0.42271 | 0.63903 | 0.52668 | 0.52668 |
+| 1.5 | 1.39304 | 0.55030 | 0.86756 | 0.79333 | 0.79333 |
+| 2 | 1.71606 | 0.60728 | 0.96547 | 0.91869 | 0.91869 |
+| 3 | 1.94090 | 0.65304 | 1.03972 | 1.01794 | 1.01794 |
+| 4 | 2.00948 | 0.67018 | 1.06593 | 1.05372 | 1.05372 |
+| 8 | 2.06502 | 0.68730 | 1.09072 | 1.08778 | 1.08778 |
+| ∞ | 2.07944 | 0.69315 | 1.09861 | 1.09861 | 1.09861 |
+
+#### Recovered share of specification uncertainty
+
+![Share recovered versus residual uncertainty, with a second panel showing change from the identity head](figures/exp01-temperature-recovery.png)
+
+*Figure 5. The left panel shows $\overline{L_k}/\overline{R_{\mathrm{spec}}}$, and the right panel shows its change from the identity head. Each line ends at $\tau=8$. At the uniform endpoint the ratio is undefined.*
+
+The recovered fraction moved by at most **2.14 percentage points** within any process across the finite grid. The largest change was in anchored Gaussian, from **82.53%** at the identity head to **84.67%** at $\tau=8$. For CpG the ratio first rose to **90.33%** at the configured head and then fell to **89.18%**. These changes are small relative to the loss of absolute gain. The intervals below use paired prefix-level changes and a delta-method approximation for the ratio of means.
+
+| Process | Lookahead | Identity head | Configured head | Temperature 8 | Change from 0 to 8 (pp, 95% CI) |
+|---|---:|---:|---:|---:|---:|
+| Anchored CpG | 8 | 90.14% | 90.33% | 89.18% | −0.96 [−1.05, −0.87] |
+| Anchored Gaussian | 16 | 82.53% | 84.48% | 84.67% | +2.13 [+2.12, +2.15] |
+| Anchored Mess3 | 32 | 76.53% | 78.04% | 77.72% | +1.20 [+1.16, +1.24] |
+| Static Gaussian, mean-separated | 32 | 72.02% | 73.42% | 73.29% | +1.26 [+1.24, +1.29] |
+| Static Gaussian, dynamics-only | 32 | 46.49% | 47.78% | 46.47% | −0.017 [−0.033, +0.0001] |
+
+#### Isolation checks
+
+All **55 process–temperature combinations** and **275,000 per-prefix checks** were present. The sampled oracle checks produced **zero bound flags**. Across all 55 cells, the nominal paired 95% intervals for the difference between direct expected target KL and the gap-based gain included zero. The largest absolute mean discrepancy was **0.00041 nats**. The maximum absolute per-prefix change in the residual term after averaging continuations was **$9.3\times10^{-16}$ nats**.
+
+The configured target heads have equal-entropy rows within each process at every temperature. At a fixed temperature, changing the posterior over intents therefore preserves the residual term. The uniform head gives the largest residual term and a zero gain, an endpoint check that the estimator assigns gain only to specification uncertainty. The separate blind-spot control, with identical head rows for only a confusable subset of states, remains unmeasured. [Batch proposal](../01batch_exp_30_11.md#1-tightness-asymptotics-and-structural-blind-spots)
 
 ## Bound and monotonicity checks
 
@@ -132,3 +198,5 @@ A deterministic follow-up rechecked every flagged Mess3 row at $k=8$ by enumerat
 ## Run record
 
 The project ran at commit `14ba80f4fed6d2872406a5779964230b58512dff` with launcher commit `4d760edfc36daf564a5f3d7fb351acf286d80262`. The canonical artifacts on Nils are under `/shared/home/fedor.chernogorskii/agent/art/sea_hmm/sea-hmm-convergence-exp1/runs/101211`. The run contains `config.json`, `summary.csv`, `mess3_comparison.csv`, and seven per-prefix CSV files.
+
+The temperature sweep ran at project commit `48e12566fabd893c81f066b4ac940a2388b821a6` with launcher commit `6c835f830ff4ab490d813ab0b7590d1f6385d832`. Its canonical artifacts on Nils are under `/shared/home/fedor.chernogorskii/agent/art/sea_hmm/sea-hmm-residual-temperature/runs/101428`. The run contains `config.json`, `summary.csv`, `recovery-vs-residual.svg`, and five per-prefix CSV files.

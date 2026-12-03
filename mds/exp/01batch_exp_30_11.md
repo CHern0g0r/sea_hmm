@@ -26,7 +26,7 @@ Once the baseline lower bound $L(x; k) \le R_{\mathrm{spec}}(x)$ is verified on 
 
 ## 2. Learned Models, Epistemic Error, and Estimator Trade-offs
 
-* **When Epistemic Error Breaks the Empirical Bound** — Replace the exact oracle with a trained predictor $q(y \mid \cdot)$ and a learned autoregressive continuation sampler $\hat{p}(x' \mid x)$.
+* **When Epistemic Error Breaks the Empirical Bound** — Replace the exact oracle with a trained predictor $q(y \mid \cdot)$. Use samples from the original HMM to simulate $\hat{p}(x' \mid x)$.
 
 
 * *Setup:* Train $q(y \mid \cdot)$ (e.g., an RNN/Transformer or MLP on prefixes) across increasing dataset sizes $N \in \{10^2, 10^3, 10^4, 10^5\}$, and compare two ways of computing the empirical bound: using the direct prediction $q(y \mid x)$ vs. the self-consistent Monte Carlo mean $\hat{q}(y \mid x) = \frac{1}{K}\sum_{j=1}^K q(y \mid x'^{(j)})$.
@@ -43,7 +43,7 @@ Once the baseline lower bound $L(x; k) \le R_{\mathrm{spec}}(x)$ is verified on 
 * **Monte Carlo Sample Complexity ($K$ Rollouts)** — Measure finite-sample bias and variance of the rollout estimator.
 
 
-* *Setup:* For fixed prefixes $x$, sweep the number of sampled continuations $K \in \{2, 5, 10, 50, 200\}$ and compare $\hat{L}_K(x; k)$ against exact enumeration over all $\vert{}\mathcal{A}\vert{}^k$ continuations (feasible for small alphabets like Mess3 or Casino).
+* *Setup:* For fixed prefixes $x$, sweep the number of sampled continuations $K \in \{2, 5, 10, 50, 200\}$ and compare $\hat{L}_K(x; k)$ against exact enumeration over all $\vert{}\mathcal{A}\vert{}^k$ continuations (Use Mess3 and CpG processes).
 
 
 * *What to check:* Quantify the downward/upward finite-$K$ bias (from estimating the mixture mean $\hat{q}$ with the same $K$ samples) and find the minimum $K$ needed for stable estimates.
