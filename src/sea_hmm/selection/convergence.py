@@ -44,6 +44,11 @@ class Case:
 
 
 @dataclass(frozen=True)
+class BaseCase(Case):
+    lookahead: int
+
+
+@dataclass(frozen=True)
 class ConditionalPosterior:
     intent: Tensor
     endpoint_joint: Tensor | None
@@ -55,12 +60,21 @@ class ConditionalPosterior:
         return values.mean(dim=1), values.std(dim=1, unbiased=True) / sqrt(values.shape[1])
 
 
-def load_cases(config_root: Path) -> tuple[list[Case], tuple[Case, Case]]:
+def load_base_cases(config_root: Path) -> list[BaseCase]:
     base_cases = []
     for path in sorted((config_root / "process" / "base").glob("*.yaml")):
         raw = _read_yaml(path)
-        prefix_length, = raw["data"]["prefix_lengths"]
-        base_cases.append(Case(path.stem, _resolve_experiment(raw["intent"], path.parent), prefix_length))
+        data = raw["data"]
+        prefix_length, = data["prefix_lengths"]
+        resolved = _resolve_experiment(raw["intent"], path.parent)
+        base_cases.append(BaseCase(path.stem, resolved, prefix_length, data["lookahead"]))
+    if not base_cases:
+        raise ValueError(f"No base processes found under {config_root / 'process' / 'base'}")
+    return base_cases
+
+
+def load_cases(config_root: Path) -> tuple[list[BaseCase], tuple[Case, Case]]:
+    base_cases = load_base_cases(config_root)
     if len(base_cases) != 5:
         raise ValueError(f"Experiment 1 requires five base process definitions, found {len(base_cases)}")
 
@@ -89,6 +103,13 @@ def anchor_ahead(intent: AnchoredIntent) -> int:
     if intent.anchor != "prefix_end" or (intent.displacement or 0) > 0:
         raise ValueError("Experiment 1 requires anchors at or after the prefix end")
     return -(intent.displacement or 0)
+
+
+def prefix_intent_posterior(intent: Intent, prefixes: Tensor, belief: Tensor) -> Tensor:
+    if isinstance(intent, AnchoredIntent):
+        transition = torch.linalg.matrix_power(intent.hmm._transition, anchor_ahead(intent))
+        return belief @ transition
+    return intent.intent_posterior(prefixes)
 
 
 def checkpoint_posteriors(
@@ -140,20 +161,39 @@ def checkpoint_posteriors(
         yield ConditionalPosterior(posterior.unflatten(0, (batch, draws)), joint, weights)
 
 
-def head_scores(posterior: ConditionalPosterior, head: Tensor, prefix_posterior: Tensor, previous: Tensor):
+@dataclass(frozen=True)
+class TargetInformation:
+    specification: Tensor
+    residual: Tensor
+    future_residual: Tensor
+    gap: Tensor
+    gain_kl: Tensor
+
+    @property
+    def gain(self) -> Tensor:
+        return self.specification[:, None] - self.gap
+
+
+def target_information(posterior: Tensor, head: Tensor, prefix_posterior: Tensor) -> TargetInformation:
+    """Compute prefix information and one set of target terms per continuation."""
     head_entropy = entropy(head)
     short_probs = prefix_posterior @ head
     residual = prefix_posterior @ head_entropy
     spec = (entropy(short_probs) - residual).clamp_min(0)
 
-    long_probs = posterior.intent @ head
-    long_residual = posterior.intent @ head_entropy
+    long_probs = posterior @ head
+    long_residual = posterior @ head_entropy
     gap = (entropy(long_probs) - long_residual).clamp_min(0)
-    gain = spec[:, None] - gap
+    return TargetInformation(spec, residual, long_residual, gap, kl(long_probs, short_probs[:, None].log()))
+
+
+def head_scores(posterior: ConditionalPosterior, head: Tensor, prefix_posterior: Tensor, previous: Tensor):
+    terms = target_information(posterior.intent, head, prefix_posterior)
+    gain = terms.gain
     gain_mean, gain_se = posterior.estimate(gain)
-    direct_gain, direct_se = posterior.estimate(kl(long_probs, short_probs[:, None].log()))
+    direct_gain, direct_se = posterior.estimate(terms.gain_kl)
     change, change_se = posterior.estimate(gain - previous)
-    gap_mean, gap_se = posterior.estimate(gap)
+    gap_mean, gap_se = posterior.estimate(terms.gap)
 
     endpoint = posterior.endpoint_joint
     if endpoint is not None:
@@ -162,17 +202,17 @@ def head_scores(posterior: ConditionalPosterior, head: Tensor, prefix_posterior:
         safe_probs = current_probs.clamp_min(torch.finfo(endpoint.dtype).tiny)
         conditional = endpoint.transpose(-1, -2) / safe_probs[..., None]
         revealed_entropy = (current_probs * entropy(conditional @ head)).sum(dim=-1)
-        floor, floor_se = posterior.estimate((revealed_entropy - long_residual).clamp_min(0))
+        floor, floor_se = posterior.estimate((revealed_entropy - terms.future_residual).clamp_min(0))
     else:
         floor = floor_se = None
 
     return {
-        "specification": spec,
-        "residual": residual,
+        "specification": terms.specification,
+        "residual": terms.residual,
         "gap": gap_mean, "gap_mc_se": gap_se,
         "gain": gain_mean, "gain_mc_se": gain_se,
         "gain_kl": direct_gain, "gain_kl_mc_se": direct_se,
-        "upper_excess": direct_gain - spec, "upper_excess_mc_se": direct_se,
+        "upper_excess": direct_gain - terms.specification, "upper_excess_mc_se": direct_se,
         "gain_change": change, "gain_change_mc_se": change_se,
         "endpoint_floor": floor, "endpoint_floor_mc_se": floor_se,
     }, gain if posterior.weights is None else gain_mean[:, None]
@@ -220,10 +260,7 @@ def evaluate_case(case: Case, intent: Intent, prefixes: Tensor, sources: list[st
     for start in range(0, len(prefixes), BATCH_SIZE):
         batch = prefixes[start:start + BATCH_SIZE]
         belief = prefix_belief(intent, batch)
-        if isinstance(intent, AnchoredIntent):
-            prefix_posterior = belief @ torch.linalg.matrix_power(intent.hmm._transition, anchor_ahead(intent))
-        else:
-            prefix_posterior = intent.intent_posterior(batch)
+        prefix_posterior = prefix_intent_posterior(intent, batch, belief)
         previous = {name: batch.new_zeros((len(batch), 1), dtype=belief.dtype) for name in heads}
         suffixes = intent.sample_continuations(batch, max(sampled_horizons), num_samples=draws, generator=rng)
         sampled = checkpoint_posteriors(intent, belief, suffixes, sampled_horizons)
