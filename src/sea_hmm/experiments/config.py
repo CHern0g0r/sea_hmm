@@ -26,6 +26,10 @@ class ModelConfig:
     dropout: float
     heads: int = 1
     feedforward: int = 128
+    position: str = "learned"
+    causal: bool = False
+    bidirectional: bool = False
+    normalize_continuous: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,10 +126,14 @@ def load_run_config(path: Path) -> RunConfig:
     anchor = intent.get("anchor", "prefix_end")
     if intent["type"] == "anchored" and type(anchor) is int and anchor >= min(prefix_lengths):
         raise ValueError("anchor must be inside every configured prefix")
+    if intent["type"] == "anchored" and intent.get("displacement") is not None:
+        if type(intent["displacement"]) is not int or intent["displacement"] >= min(prefix_lengths):
+            raise ValueError("displacement must be an integer that places the anchor at or after position zero")
     data_config = DataConfig(**{**data, "dataset_path": _path(path.parent, data["dataset_path"], "dataset_path")})
 
     model = _mapping(raw["model"], "model")
-    _check_keys(model, {"type", "width", "layers", "dropout"}, {"heads", "feedforward"}, "model")
+    _check_keys(model, {"type", "width", "layers", "dropout"},
+                {"heads", "feedforward", "position", "causal", "bidirectional", "normalize_continuous"}, "model")
     model_config = ModelConfig(**model)
     if model_config.type not in ("transformer", "lstm"):
         raise ValueError("model.type must be transformer or lstm")
@@ -135,6 +143,16 @@ def load_run_config(path: Path) -> RunConfig:
         raise ValueError("model.dropout must be in [0, 1)")
     if model_config.type == "transformer" and model_config.width % model_config.heads:
         raise ValueError("transformer width must be divisible by its number of heads")
+    if model_config.position not in ("learned", "sinusoidal", "rope"):
+        raise ValueError("model.position must be learned, sinusoidal, or rope")
+    if model_config.type == "transformer" and model_config.position == "rope":
+        if (model_config.width // model_config.heads) % 2:
+            raise ValueError("RoPE requires an even attention head width")
+    for name in ("causal", "bidirectional", "normalize_continuous"):
+        if type(getattr(model_config, name)) is not bool:
+            raise ValueError(f"model.{name} must be a boolean")
+    if model_config.bidirectional and (model_config.type != "lstm" or intent["type"] != "anchored"):
+        raise ValueError("bidirectional pooling requires an anchored LSTM")
 
     training = _mapping(raw["training"], "training")
     _check_keys(training, {"epochs", "batch_size", "learning_rate", "ensemble_size"}, set(), "training")

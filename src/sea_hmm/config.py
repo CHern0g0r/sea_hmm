@@ -47,15 +47,20 @@ def _build_hmm(config: object, device, dtype) -> StateEmittingHMM:
     transition = _matrix(config["transition_probs"], "transition_probs")
     if transition.shape != (num_states, num_states):
         raise ValueError(f"transition_probs must have shape ({num_states}, {num_states})")
-    emissions = _matrix(config["emissions"], "emissions")
-    if emissions.shape[0] != num_states:
-        raise ValueError(f"emissions must have {num_states} rows")
-    if hmm_type == "discrete":
-        emission_params = {"categorical": emissions}
+    if hmm_type == "continuous" and isinstance(config["emissions"], dict):
+        vectors = _mapping(config["emissions"], "continuous emissions")
+        _check_keys(vectors, {"means", "stds"}, set(), "continuous emissions")
+        emission_params = {"gaussian": (_matrix(vectors["means"], "means"), _matrix(vectors["stds"], "stds"))}
     else:
-        if emissions.shape[1] != 2:
+        emissions = _matrix(config["emissions"], "emissions")
+        if emissions.shape[0] != num_states:
+            raise ValueError(f"emissions must have {num_states} rows")
+        if hmm_type == "discrete":
+            emission_params = {"categorical": emissions}
+        elif emissions.shape[1] == 2:
+            emission_params = {"gaussian": (emissions[:, 0], emissions[:, 1])}
+        else:
             raise ValueError("continuous emissions require one [mean, standard_deviation] row per state")
-        emission_params = {"gaussian": (emissions[:, 0], emissions[:, 1])}
 
     return StateEmittingHMM(
         transition,
@@ -109,7 +114,7 @@ def _resolve_experiment(config: object, base: Path) -> dict:
 
     experiment_type = config.get("type")
     if experiment_type == "anchored":
-        _check_keys(config, {"type", "hmm", "target_probs"}, {"anchor"}, "anchored configuration")
+        _check_keys(config, {"type", "hmm", "target_probs"}, {"anchor", "displacement"}, "anchored configuration")
         return {**config, "hmm": resolve_component(config["hmm"])}
     if experiment_type == "static":
         _check_keys(config, {"type", "components", "prior", "target_probs"}, set(), "static configuration")
@@ -125,6 +130,7 @@ def _build_experiment(config: dict, *, device, dtype) -> AnchoredIntent | Static
             _build_hmm(config["hmm"], device, dtype),
             config["target_probs"],
             anchor=config.get("anchor", "prefix_end"),
+            displacement=config.get("displacement"),
         )
     components = [_build_hmm(component, device, dtype) for component in config["components"]]
     return StaticIntent(components, config["prior"], config["target_probs"])

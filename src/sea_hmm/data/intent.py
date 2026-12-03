@@ -58,11 +58,15 @@ class AnchoredIntent:
         target_probs: Sequence[Sequence[float]] | Tensor,
         *,
         anchor: int | str = "prefix_end",
+        displacement: int | None = None,
     ) -> None:
         if anchor != "prefix_end":
             _validate_count(anchor, "anchor")
+        if displacement is not None and (type(displacement) is not int or anchor != "prefix_end"):
+            raise ValueError("displacement must be an integer and cannot be combined with an absolute anchor")
         self.hmm = hmm
         self.anchor = anchor
+        self.displacement = displacement
         self._target_probs = _target_table(target_probs, hmm.num_states, hmm)
 
     @property
@@ -76,31 +80,58 @@ class AnchoredIntent:
     ) -> IntentBatch:
         _validate_count(k, "k", minimum=1)
         lengths = _normalize_lengths(prefix_lengths)
-        anchors = tuple(length - 1 if self.anchor == "prefix_end" else self.anchor for length in lengths)
-        if any(not 0 <= anchor < length for anchor, length in zip(anchors, lengths)):
+        anchors = tuple(length - 1 - (self.displacement or 0) if self.anchor == "prefix_end" else self.anchor
+                        for length in lengths)
+        if any(length == 0 or anchor < 0 or (self.displacement is None and anchor >= length)
+               for anchor, length in zip(anchors, lengths)):
             raise ValueError("each anchor must be within its unclarified prefix")
-        trajectory = self.hmm.sample(tuple(length + k for length in lengths), generator=generator)
-        prefix_lengths = trajectory.lengths - k
+        observed_width = max(lengths, default=-k) + k
+        trajectory = self.hmm.sample(tuple(max(length + k, anchor + 1) for length, anchor in zip(lengths, anchors)),
+                                     generator=generator)
+        prefix_lengths = torch.tensor(lengths, device=self.hmm.device, dtype=torch.long)
         anchor_indices = torch.tensor(anchors, device=self.hmm.device, dtype=torch.long)
         rows = torch.arange(len(lengths), device=self.hmm.device)
         latent_ids = trajectory.hidden_states[rows, anchor_indices]
         targets = _draw_targets(self._target_probs, latent_ids, generator)
+        if trajectory.observations.shape[1] > observed_width or (trajectory.lengths > prefix_lengths + k).any():
+            padding = torch.arange(observed_width, device=self.hmm.device) >= (prefix_lengths + k)[:, None]
+            mask = padding.unsqueeze(-1) if self.hmm.feature_shape else padding
+            trajectory = TrajectoryBatch(
+                trajectory.observations[:, :observed_width].masked_fill(mask, 0),
+                trajectory.hidden_states[:, :observed_width].masked_fill(padding, -1), prefix_lengths + k,
+            )
         return IntentBatch(trajectory, prefix_lengths, latent_ids, targets, anchor_indices)
 
     @torch.no_grad()
     def intent_posterior(
         self, observations: Tensor, *, anchors: Lengths, lengths: Lengths | None = None
     ) -> Tensor:
-        observations, lengths = _prepare_observations(observations, lengths, self.hmm.device)
+        observations, lengths = _prepare_observations(observations, lengths, self.hmm.device, self.hmm.feature_shape)
         single_anchor = isinstance(anchors, Integral) or (isinstance(anchors, Tensor) and anchors.ndim == 0)
         anchors = _normalize_lengths(anchors)
         if single_anchor:
             anchors = anchors * len(lengths)
-        if len(anchors) != len(lengths) or any(anchor >= length for anchor, length in zip(anchors, lengths)):
+        if len(anchors) != len(lengths) or (
+            self.displacement is None and any(anchor >= length for anchor, length in zip(anchors, lengths))
+        ):
             raise ValueError("anchors must give a valid emitting-state position for each row")
-        anchor_indices = torch.tensor(anchors, device=self.hmm.device, dtype=torch.long)
-        rows = torch.arange(len(lengths), device=self.hmm.device)
-        return self.hmm.smooth(observations, lengths=lengths)[rows, anchor_indices]
+        result = observations.new_empty((len(lengths), self.hmm.num_states), dtype=self.hmm.dtype)
+        smoothed = self.hmm.smooth(observations, lengths=lengths)
+        future = {}
+        for row, (anchor, length) in enumerate(zip(anchors, lengths)):
+            if anchor >= length:
+                future.setdefault(anchor - length + 1 if length else anchor, []).append(row)
+        inside = torch.tensor([a < n for a, n in zip(anchors, lengths)], device=self.hmm.device, dtype=torch.bool)
+        indices = torch.tensor(anchors, device=self.hmm.device, dtype=torch.long)
+        result[inside] = smoothed[inside, indices[inside]]
+        for steps, group in future.items():
+            rows = torch.tensor(group, device=self.hmm.device)
+            ends = torch.tensor([lengths[row] - 1 for row in group], device=self.hmm.device)
+            last = (smoothed[rows, ends.clamp_min(0)] if smoothed.shape[1]
+                    else self.hmm._initial.expand(len(rows), -1))
+            last = torch.where(ends[:, None] < 0, self.hmm._initial, last)
+            result[rows] = last @ torch.linalg.matrix_power(self.hmm._transition, steps)
+        return result
 
     def predict_target(
         self, observations: Tensor, *, anchors: Lengths, lengths: Lengths | None = None
@@ -138,7 +169,7 @@ class StaticIntent:
             raise ValueError("provide at least one HMM component")
         first = self.components[0]
         for component in self.components[1:]:
-            if component.num_symbols != first.num_symbols:
+            if (component.num_symbols, component.feature_shape) != (first.num_symbols, first.feature_shape):
                 raise ValueError("components must share an observation space")
             if (component.device, component.dtype) != (first.device, first.dtype):
                 raise ValueError("components must share a device and dtype")
@@ -162,7 +193,8 @@ class StaticIntent:
         _validate_count(k, "k", minimum=1)
         lengths = _normalize_lengths(prefix_lengths)
         shape = (len(lengths), max(lengths) + k if lengths else 0)
-        observations = torch.zeros(shape, device=self.device, dtype=self.observation_dtype)
+        observations = torch.zeros((*shape, *self.components[0].feature_shape),
+                                   device=self.device, dtype=self.observation_dtype)
         states = torch.full(shape, -1, device=self.device, dtype=torch.long)
         prefix_lengths = torch.tensor(lengths, device=self.device, dtype=torch.long)
         total_lengths = prefix_lengths + k
@@ -180,7 +212,8 @@ class StaticIntent:
         return IntentBatch(TrajectoryBatch(observations, states, total_lengths), prefix_lengths, latent_ids, targets)
 
     def _log_weights(self, observations: Tensor, lengths: Lengths | None) -> Tensor:
-        observations, lengths = _prepare_observations(observations, lengths, self.device)
+        observations, lengths = _prepare_observations(observations, lengths, self.device,
+                                                       self.components[0].feature_shape)
         likelihoods = [component.log_likelihood(observations, lengths=lengths) for component in self.components]
         return torch.stack(likelihoods, dim=-1) + self._log_prior
 
@@ -211,11 +244,13 @@ class StaticIntent:
     ) -> Tensor:
         _validate_count(k, "k")
         _validate_count(num_samples, "num_samples", minimum=1)
-        observations, lengths = _prepare_observations(observations, lengths, self.device)
+        observations, lengths = _prepare_observations(observations, lengths, self.device,
+                                                       self.components[0].feature_shape)
         summaries = [component._prefix_summary(observations, lengths) for component in self.components]
         log_weights = torch.stack([evidence for evidence, _ in summaries], dim=-1) + self._log_prior
         component_probs = self._normalize_weights(log_weights)
-        suffixes = torch.empty((len(lengths), num_samples, k), device=self.device, dtype=self.observation_dtype)
+        suffixes = torch.empty((len(lengths), num_samples, k, *self.components[0].feature_shape),
+                              device=self.device, dtype=self.observation_dtype)
         if suffixes.numel() == 0:
             return suffixes
 

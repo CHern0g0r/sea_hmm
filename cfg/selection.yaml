@@ -1,0 +1,86 @@
+# All distances within B4 are adjacent-component Mahalanobis distances.
+mess3_parameters: [[0.85, 0.05], [0.70, 0.15], [0.60, 0.05]]
+cpg: process/cpg_island.yaml
+gaussian_separations: [0.5, 1.0, 2.0]
+gaussian_stickiness: [0.55, 0.80, 0.95]
+anchored:
+  mess3: anchored_mess3.yaml
+  gaussian: anchored_gaussian.yaml
+predictor_sweep:
+  horizons: [2, 4, 8, 16, 32]
+  prior_oracle:
+    suite: production-v1
+    sha256: ad7030fdb7acfbafb3e7255e6818de953a1209979170cf9eeeca82c1f1e71175
+  candidates:
+    a-cpg:
+      prefix: 16
+      displacement: -2
+      oracle_failures: {2: [], 4: [], 8: [], 16: [], 32: []}
+    a-gaussian:
+      prefix: 128
+      displacement: -4
+      oracle_failures:
+        2: [specification_iqr, max_lookahead_gain]
+        4: [specification_iqr]
+        8: [specification_iqr]
+        16: [specification_iqr]
+        32: [specification_iqr]
+    a-mess3:
+      prefix: 32
+      displacement: -2
+      oracle_failures: {2: [specification_iqr], 4: [specification_iqr], 8: [specification_iqr],
+                        16: [specification_iqr], 32: [specification_iqr]}
+    b4-separation-0.5:
+      prefix: 8
+      oracle_failures: {2: [max_lookahead_gain], 4: [max_lookahead_gain], 8: [max_lookahead_gain],
+                        16: [max_lookahead_gain], 32: [max_lookahead_gain]}
+    b5-dynamics:
+      prefix: 8
+      oracle_failures: {2: [max_lookahead_gain], 4: [max_lookahead_gain], 8: [max_lookahead_gain],
+                        16: [max_lookahead_gain], 32: [max_lookahead_gain]}
+production:
+  seed: 42
+  prefixes: 5000
+  lengths: [8, 16, 32, 64, 128]
+  horizons: [1, 2, 4, 8, 16, 32]
+  displacements: [-4, -2, 0, 2, 4, 8]
+  draws: 256
+  trials: 24
+  repeat_top: 3
+  seeds: 3
+  train_size: 50000
+  validation_size: 5000
+  scaling_sizes: [1000, 3000, 10000, 30000, 100000, 300000]
+  pool_size: 20000
+  split_sizes: [1000, 2500, 5000, 10000]
+  bootstraps: 2000
+  epochs: 100
+  patience: 10
+  batch_size: 128
+  rollout_prefixes: 256
+  rollout_draws: 32
+  benchmark_warmup: 5
+  benchmark_repeats: 20
+smoke:
+  seed: 42
+  prefixes: 8
+  lengths: [8]
+  horizons: [1, 2]
+  displacements: [0, -2]
+  draws: 4
+  trials: 1
+  repeat_top: 1
+  seeds: 1
+  train_size: 12
+  validation_size: 8
+  scaling_sizes: [4, 8, 12]
+  pool_size: 12
+  split_sizes: [4, 6]
+  bootstraps: 20
+  epochs: 1
+  patience: 1
+  batch_size: 4
+  rollout_prefixes: 4
+  rollout_draws: 2
+  benchmark_warmup: 1
+  benchmark_repeats: 2

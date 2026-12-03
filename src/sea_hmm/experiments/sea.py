@@ -96,10 +96,15 @@ def _extensions(intent: Intent, batch: Episodes, config: RunConfig, rng, enumera
     else:
         suffixes = enumeration.expand(len(batch), -1, -1)
     count = suffixes.shape[1]
-    prefix = observations.masked_fill(torch.arange(width, device=config.device) >= prefix_lengths[:, None], 0)
-    extended = prefix[:, None].expand(-1, count, -1).clone()
+    padding = torch.arange(width, device=config.device) >= prefix_lengths[:, None]
+    if observations.ndim == 3:
+        padding = padding.unsqueeze(-1)
+    prefix = observations.masked_fill(padding, 0)
+    extended = prefix[:, None].expand(-1, count, *prefix.shape[1:]).clone()
+    rows = torch.arange(len(batch), device=config.device)[:, None, None]
+    draws = torch.arange(count, device=config.device)[None, :, None]
     positions = prefix_lengths[:, None, None] + torch.arange(k, device=config.device)
-    extended.scatter_(2, positions.expand_as(suffixes), suffixes)
+    extended[rows, draws, positions] = suffixes
     flat = extended.flatten(end_dim=1)
     lengths = (batch.prefix_lengths + k).repeat_interleave(count)
     anchors = None if batch.anchors is None else batch.anchors.repeat_interleave(count)

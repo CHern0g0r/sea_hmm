@@ -1,0 +1,12 @@
+# Shared LSTM baseline from the anchored CpG finalist at k=8.
+model:
+  type: lstm
+  width: 128
+  layers: 4
+  dropout: 0.1
+  bidirectional: false
+  normalize_continuous: true
+optimizer: adam
+learning_rate: 0.001
+weight_decay: 0.0001
+scheduler: plateau
