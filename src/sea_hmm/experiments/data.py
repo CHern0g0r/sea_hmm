@@ -116,11 +116,11 @@ def save_dataset(intent: Intent, config: RunConfig) -> Path:
     return path
 
 
-def load_dataset(config: RunConfig) -> dict[str, Episodes]:
+def load_dataset(config: RunConfig, *, mmap: bool = False) -> dict[str, Episodes]:
     path = config.data.dataset_path
     if not path.is_file():
         raise ValueError(f"dataset {path} is missing; run the generate command first")
-    dataset = torch.load(path, map_location="cpu", weights_only=True)
+    dataset = torch.load(path, map_location="cpu", weights_only=True, mmap=mmap)
     if not isinstance(dataset, dict) or dataset.get("metadata") != config.dataset_metadata():
         raise ValueError(f"dataset {path} was generated with incompatible HMM or data settings")
     splits = dataset.get("splits", {})

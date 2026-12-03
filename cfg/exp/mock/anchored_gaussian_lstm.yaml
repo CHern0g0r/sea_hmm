@@ -1,10 +1,10 @@
-intent: ../anchored_gaussian.yaml
+intent: ../../anchored_gaussian.yaml
 device: auto
 seed: 42
-output_dir: ../../runs/anchored_gaussian_lstm
+output_dir: ../../../runs/anchored_gaussian_lstm
 data:
   mode: online
-  dataset_path: ../../runs/datasets/anchored_gaussian.pt
+  dataset_path: ../../../runs/datasets/anchored_gaussian.pt
   prefix_lengths: [8, 16, 32]
   lookahead: 4
   train_size: 4096

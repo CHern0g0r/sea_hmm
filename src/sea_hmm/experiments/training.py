@@ -18,6 +18,7 @@ from .data import (
     stream_seed,
 )
 from .models import SequenceClassifier
+from .optimization import build_optimizer
 from .tracking import log_pair, log_validation_classes, open_writer
 
 
@@ -50,7 +51,7 @@ def _training_batches(intent: Intent, config: RunConfig, episodes: Episodes | No
         yield from episode_batches(episodes, batch_size, order)
 
 
-def _train_epoch(model, optimizer, batches, config: RunConfig, epoch: int, writer) -> float:
+def _train_epoch(model, optimizer, batch_schedule, batches, config: RunConfig, epoch: int, writer) -> float:
     model.train()
     train_loss = torch.zeros((), device=config.device)
     steps = ceil(config.data.train_size / config.training.batch_size)
@@ -65,6 +66,8 @@ def _train_epoch(model, optimizer, batches, config: RunConfig, epoch: int, write
         loss = (losses[0] + losses[1]) / 2
         loss.backward()
         optimizer.step()
+        if batch_schedule is not None:
+            batch_schedule.step()
         train_loss += loss.detach() * len(batch)
         if writer is not None:
             values = pair_totals(losses, _predicted_classes(logits), targets)
@@ -119,35 +122,48 @@ def train_members(
     checkpoint_dir = config.output_dir / "checkpoints"
     checkpoint_dir.mkdir(exist_ok=True)
     members, history = [], []
-    for member_id in range(config.training.ensemble_size):
+    settings = config.training
+    steps = ceil(config.data.train_size / settings.batch_size)
+    for member_id in range(settings.ensemble_size):
         seed = stream_seed(config.seed, f"member:{member_id}")
         torch.manual_seed(seed)
         model = SequenceClassifier(config.model, **model_args).to(config.device)
-        optimizer = torch.optim.AdamW(model.parameters(), lr=config.training.learning_rate)
+        optimizer, schedule = build_optimizer(
+            model, optimizer=settings.optimizer, learning_rate=settings.learning_rate,
+            weight_decay=settings.weight_decay, scheduler=settings.scheduler, epochs=settings.epochs, steps=steps,
+        )
+        batch_schedule = schedule if settings.scheduler == "cosine_warmup" else None
         checkpoint = checkpoint_dir / f"member_{member_id}.pt"
         best_loss = float("inf")
+        best_epoch = 0
         with open_writer(tracking_session, f"member_{member_id}") as writer:
             if writer is not None:
                 writer.add_text("run/member_seed", str(seed), 0)
-            for epoch in range(1, config.training.epochs + 1):
+            for epoch in range(1, settings.epochs + 1):
                 started = perf_counter()
                 track_cuda = writer is not None and config.device.type == "cuda"
                 if track_cuda:
                     torch.cuda.reset_peak_memory_stats(config.device)
                 batches = _training_batches(intent, config, training, epoch)
-                train_nll = _train_epoch(model, optimizer, batches, config, epoch, writer)
+                train_nll = _train_epoch(model, optimizer, batch_schedule, batches, config, epoch, writer)
                 train_seconds = perf_counter() - started
                 validation_nll = _validate_epoch(
                     model, validation, config, model_args["num_targets"], epoch, writer
                 )
                 if not torch.isfinite(torch.tensor([train_nll, validation_nll])).all():
                     raise ValueError(f"classifier member {member_id} has non-finite loss at epoch {epoch}")
+                if settings.scheduler == "plateau":
+                    schedule.step(validation_nll)
+                elif settings.scheduler == "cosine":
+                    schedule.step()
                 history.append({
                     "member": member_id, "seed": seed, "epoch": epoch,
                     "train_nll": train_nll, "validation_nll": validation_nll,
+                    "optimizer_steps": epoch * steps, "learning_rate": optimizer.param_groups[0]["lr"],
                 })
                 if validation_nll < best_loss:
                     best_loss = validation_nll
+                    best_epoch = epoch
                     weights = {name: value.detach().cpu() for name, value in model.state_dict().items()}
                     torch.save({"model": weights, "epoch": epoch, "validation_nll": best_loss, "seed": seed}, checkpoint)
                 if writer is not None:
@@ -163,9 +179,11 @@ def train_members(
                     f"Member {member_id} epoch {epoch} train NLL {train_nll:.4f} val NLL {validation_nll:.4f}",
                     flush=True,
                 )
+                if settings.patience is not None and epoch - best_epoch >= settings.patience:
+                    break
             best = torch.load(checkpoint, weights_only=True, map_location="cpu")
             if writer is not None:
                 writer.add_scalar("run/best_epoch", best["epoch"], best["epoch"])
         model.load_state_dict(best["model"])
-        members.append(model)
+        members.append(model.eval())
     return members, history
