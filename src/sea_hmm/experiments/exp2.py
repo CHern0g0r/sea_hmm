@@ -65,8 +65,8 @@ def matrix(cases: list[BaseCase], profile: str) -> list[Cell]:
 
 
 def cell_config(case: BaseCase, cell: Cell, base_model: dict, profile: str, seed: int, root: Path,
-                attempt: str, device: str) -> tuple[RunConfig, RunConfig]:
-    settings = PROFILES[profile]
+                attempt: str, device: str, *, settings: Profile | None = None) -> tuple[RunConfig, RunConfig]:
+    settings = settings or PROFILES[profile]
     cohort_id = digest({
         "version": 1, "process": asdict(case), "seed": seed, "train_size": settings.sizes[-1],
         "validation_size": settings.validation_size, "test_size": settings.test_size,
@@ -138,6 +138,15 @@ def estimate(log_prefix: Tensor, log_extensions: Tensor, oracle_prefix: Tensor, 
     return scores
 
 
+def extension_log_predictions(members, observations, lengths, anchors, shape, config):
+    chunks = []
+    for start in range(0, len(lengths), config.evaluation.batch_size):
+        chunk = slice(start, start + config.evaluation.batch_size)
+        markers = None if anchors is None else anchors[chunk]
+        chunks.append(_log_predictions(members, observations[chunk], lengths[chunk], markers, config).cpu())
+    return torch.cat(chunks).unflatten(0, shape).transpose(1, 2)
+
+
 @torch.inference_mode()
 def evaluate_cell(intent: Intent, members: list, test: Episodes, config: RunConfig, pool: RunConfig) -> dict:
     rng = random_stream(config.seed, "exp2:continuations")
@@ -145,13 +154,7 @@ def evaluate_cell(intent: Intent, members: list, test: Episodes, config: RunConf
     for batch in episode_batches(test, EVALUATION_PREFIX_BATCH):
         # CPU sampling uses the same RNG, batch boundaries, and HMM on every worker.
         observations, lengths, anchors, weights = _extensions(intent, batch, pool, rng, None)
-        chunks = []
-        for start in range(0, len(lengths), config.evaluation.batch_size):
-            chunk = slice(start, start + config.evaluation.batch_size)
-            markers = None if anchors is None else anchors[chunk]
-            chunks.append(_log_predictions(members, observations[chunk], lengths[chunk], markers, config).cpu())
-        extended = torch.cat(chunks)
-        extended = extended.unflatten(0, weights.shape).transpose(1, 2)
+        extended = extension_log_predictions(members, observations, lengths, anchors, weights.shape, config)
         prefix = _log_predictions(members, batch.observations, batch.prefix_lengths, batch.anchors, config).cpu()
         anchor_args = {} if batch.anchors is None else {"anchors": batch.anchors}
         posterior = intent.intent_posterior(batch.observations, lengths=batch.prefix_lengths, **anchor_args)
