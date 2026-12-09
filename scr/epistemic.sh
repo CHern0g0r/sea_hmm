@@ -44,4 +44,13 @@ if [[ ! $suite =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$ ]]; then
     exit 2
 fi
 shift
+if [[ $experiment == exp6 ]]; then
+    source_suite=${1:-}
+    if [[ ! $source_suite =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$ ]]; then
+        echo "Invalid Experiment 5 suite name" >&2
+        exit 2
+    fi
+    shift
+    runner+=(--exp5-root "$remote_root/art/sea_hmm/sea-hmm-exp5/suites/$source_suite")
+fi
 exec "${runner[@]}" "$command" --root "$art/suites/$suite" "$@"
