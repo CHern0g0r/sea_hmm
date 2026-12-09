@@ -26,7 +26,7 @@ Once the baseline lower bound $L(x; k) \le R_{\mathrm{spec}}(x)$ is verified on 
 
 ## 2. Learned Models, Epistemic Error, and Estimator Trade-offs
 
-* **When Epistemic Error Breaks the Empirical Bound** — Replace the exact oracle with a trained predictor $q(y \mid \cdot)$ and a learned autoregressive continuation sampler $\hat{p}(x' \mid x)$.
+* **When Epistemic Error Breaks the Empirical Bound** — Replace the exact oracle with a trained predictor $q(y \mid \cdot)$. Use samples from the original HMM to simulate ${p}(x' \mid x)$.
 
 
 * *Setup:* Train $q(y \mid \cdot)$ (e.g., an RNN/Transformer or MLP on prefixes) across increasing dataset sizes $N \in \{10^2, 10^3, 10^4, 10^5\}$, and compare two ways of computing the empirical bound: using the direct prediction $q(y \mid x)$ vs. the self-consistent Monte Carlo mean $\hat{q}(y \mid x) = \frac{1}{K}\sum_{j=1}^K q(y \mid x'^{(j)})$.
@@ -38,16 +38,6 @@ Once the baseline lower bound $L(x; k) \le R_{\mathrm{spec}}(x)$ is verified on 
 
 * *Setup:* Train an ensemble $\{q(y \mid \cdot, \theta_m)\}_{m=1}^M$ (via deep ensembles or bootstrapping) on low-data vs. high-data regimes, and compute both $\hat{L}^{(1)}(x; k) = \hat{I}(Y; X' \mid \Theta, x)$ and $\hat{L}^{(2)}(x; k) = \hat{I}(Y; X' \mid x)$ alongside epistemic uncertainty $\hat{I}(Y; \Theta \mid x)$.
 * *What to check:* Verify $\hat{L}^{(1)} \ge \hat{L}^{(2)}$ empirically, track their gap $I(X'; \Theta \mid Y, x)$ as $N \to \infty$, and check which estimator stays closer to true $R_{\mathrm{spec}}(x)$ under high epistemic uncertainty.
-
-
-* **Monte Carlo Sample Complexity ($K$ Rollouts)** — Measure finite-sample bias and variance of the rollout estimator.
-
-
-* *Setup:* For fixed prefixes $x$, sweep the number of sampled continuations $K \in \{2, 5, 10, 50, 200\}$ and compare $\hat{L}_K(x; k)$ against exact enumeration over all $\vert{}\mathcal{A}\vert{}^k$ continuations (feasible for small alphabets like Mess3 or Casino).
-
-
-* *What to check:* Quantify the downward/upward finite-$K$ bias (from estimating the mixture mean $\hat{q}$ with the same $K$ samples) and find the minimum $K$ needed for stable estimates.
-
 
 
 ## 3. Stress-Testing Assumption Violations (Boundary Conditions)
@@ -85,3 +75,14 @@ Once the baseline lower bound $L(x; k) \le R_{\mathrm{spec}}(x)$ is verified on 
 
 
 Which direction is your next priority—testing **learned-model / epistemic effects** (Section 2) or **selective clarification and ranking** (Section 4)?
+
+
+## Future work
+
+* **Monte Carlo Sample Complexity ($K$ Rollouts)** — Measure finite-sample bias and variance of the rollout estimator.
+
+
+*Setup:* Train a continuation predictor $\hat{p}(x' | x)$ For fixed prefixes $x$, sweep the number of sampled continuations $K \in \{2, 5, 10, 50, 200\}$ and compare $\hat{L}_K(x; k)$ against exact enumeration over all $\vert{}\mathcal{A}\vert{}^k$ continuations (Use Mess3 and CpG processes).
+
+
+*What to check:* Quantify the downward/upward finite-$K$ bias (from estimating the mixture mean $\hat{q}$ with the same $K$ samples) and find the minimum $K$ needed for stable estimates.

@@ -11,6 +11,7 @@ from ..config import _build_experiment
 from ..experiments.config import ModelConfig
 from ..experiments.data import Episodes, episode_batches, observation_model, random_stream, stream_seed
 from ..experiments.models import SequenceClassifier
+from ..experiments.optimization import build_optimizer
 from ..experiments.sea import entropy
 from .oracle import combined, continuation_oracle, kl, posterior, predict
 from .storage import digest, lock, save_tensor
@@ -197,25 +198,6 @@ def _chunks(tensor, size):
         yield start, tensor[start:start + size]
 
 
-def _optimizer(model, spec, epochs, steps):
-    classes = {"adamw": torch.optim.AdamW, "adam": torch.optim.Adam, "rmsprop": torch.optim.RMSprop}
-    optimizer = classes[spec["optimizer"]](model.parameters(), lr=spec["learning_rate"], weight_decay=spec["weight_decay"])
-    mode = spec["scheduler"]
-    if mode == "plateau":
-        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=3)
-    elif mode == "cosine_warmup":
-        total = epochs * steps
-        warmup = max(1, ceil(0.05 * total))
-        warming = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1 / warmup, total_iters=warmup)
-        decay = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, total - warmup))
-        scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer, [warming, decay], milestones=[warmup])
-    elif mode == "cosine":
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
-    else:
-        scheduler = None
-    return optimizer, scheduler
-
-
 def train_trial(path, task, profile, device, training, validation, reference, intent, should_stop):
     dataset = task["dataset"]
     spec, seed = task["config"], task["seed"]
@@ -223,7 +205,10 @@ def train_trial(path, task, profile, device, training, validation, reference, in
     training = training.select(slice(0, size))
     torch.manual_seed(seed)
     model = build_model(intent, spec, dataset, device)
-    optimizer, scheduler = _optimizer(model, spec, profile["epochs"], ceil(size / batch_size))
+    optimizer, scheduler = build_optimizer(
+        model, optimizer=spec["optimizer"], learning_rate=spec["learning_rate"], weight_decay=spec["weight_decay"],
+        scheduler=spec["scheduler"], epochs=profile["epochs"], steps=ceil(size / batch_size),
+    )
     checkpoint = path / "resume.pt"
     best_path = path / "best.pt"
     best, best_epoch, history, first_epoch = float("inf"), 0, [], 1

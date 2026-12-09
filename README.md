@@ -73,12 +73,12 @@ Conditional sampling returns suffixes shaped `[batch, num_samples, k]`. For shor
 ## Run a SEA experiment
 
 ```sh
-uv run --locked python -m sea_hmm.experiments generate cfg/experiments/static_mess3_transformer.yaml
-uv run --locked python -m sea_hmm.experiments run cfg/experiments/static_mess3_transformer.yaml
-uv run --locked python -m sea_hmm.experiments run cfg/experiments/anchored_gaussian_lstm.yaml
+uv run --locked python -m sea_hmm.experiments generate cfg/exp/mock/static_mess3_transformer.yaml
+uv run --locked python -m sea_hmm.experiments run cfg/exp/mock/static_mess3_transformer.yaml
+uv run --locked python -m sea_hmm.experiments run cfg/exp/mock/anchored_gaussian_lstm.yaml
 ```
 
-The [static recipe](cfg/experiments/static_mess3_transformer.yaml) trains a four-layer, one-head Transformer on two Mess3 components with three target labels. The [anchored recipe](cfg/experiments/anchored_gaussian_lstm.yaml) trains an LSTM on scalar observations with a feature marking the anchor position. Both train on short and extended views of each episode with the same sampled target.
+The [static recipe](cfg/exp/mock/static_mess3_transformer.yaml) trains a four-layer, one-head Transformer on two Mess3 components with three target labels. The [anchored recipe](cfg/exp/mock/anchored_gaussian_lstm.yaml) trains an LSTM on scalar observations with a feature marking the anchor position. Both train on short and extended views of each episode with the same sampled target.
 
 Set `data.mode` to `pre_generated` and run `generate` once to reuse a dataset. Set it to `online` for fresh training episodes each epoch and fixed validation and test splits. The YAML's `prefix_lengths` are sampled uniformly per episode and `lookahead` determines the additional length. Paths are relative to the YAML files that declare them. Set `device: cpu` for CPU execution, or leave `device: auto` to use CUDA when available.
 
@@ -154,3 +154,81 @@ python3 "$launcher" predictor-sweep-v1
 Inspect the smoke report before launching production. Smoke exercises a Slurm requeue and checks the longest input against the four-shard memory budget. The production command queues preparation, four search workers, promotion, four repeat workers, benchmarking, and reporting. After it prints the final report job ID, the chain continues on Nils. To finish a partially submitted chain, rerun the same invocation with its original suite ID. Pass `--force` when replacing differing remote files is intended.
 
 Results appear under `agent/art/sea_hmm/sea-hmm-predictor-sweep/suites/<suite-id>/`. Start with `report.md` for the five lookahead comparisons and `report.json` for complete metrics, job IDs, and checkpoint locations. The suite records unfinished work if a job exhausts its retry budget.
+
+## Run Experiment 2
+
+List the 40 production cells or run the 20-cell CPU smoke matrix from this checkout.
+
+```bash
+uv run --locked python -m sea_hmm.experiments.exp2 list
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 uv run --locked python -m sea_hmm.experiments.exp2 \
+    smoke --root "$(mktemp -d /tmp/sea-hmm-exp2.XXXXXX)" --attempt local --device cpu
+```
+
+Each production cell uses the configured base process and model. The training set is the first `N` episodes of a shared per-process cohort. Validation and test use independent streams, and evaluation uses a separate CPU stream for the 128 HMM continuations. Member 0 supplies both single-model estimates. The two endpoint sizes also report the three-member ensemble estimates. Scores are in nats.
+
+### Experiment 2 on Nils
+
+With both Git worktrees clean and matching upstream, sync the smoke script, record the Git revisions in the remote artifact README, and launch the smoke and timing pilots. Each pilot fits all three members for one epoch and evaluates the full test cohort on the longest process.
+
+```bash
+scripts=/home/chernogor/workspace/local/scripts-sea_hmm
+hpc="$scripts/myhpc/cli.py"
+jobs="$scripts/projects/sea_hmm/scr"
+"$hpc" sync nils sea_hmm "$jobs/nils_exp2_smoke.slurm"
+"$hpc" start nils sea_hmm "$jobs/nils_exp2_smoke.slurm"
+"$hpc" start nils sea_hmm "$jobs/nils_exp2_smoke.slurm" --arg pilot --arg lstm
+"$hpc" start nils sea_hmm "$jobs/nils_exp2_smoke.slurm" --arg pilot --arg transformer
+```
+
+Under the remote `agent/art/sea_hmm/sea-hmm-exp2` directory, the smoke results are in `validation/smoke/<job-id>` and the training time, evaluation time, and peak GPU memory are in `validation/pilot/cells`. The previous longest-process pilots used about 636 MiB of peak allocated CUDA memory for the LSTM and 576 MiB for the Transformer. The worker requests one shard for both workers and retains a 24-hour wall time.
+
+Submit the production suite as one Slurm array with five process tasks and a four-task concurrency cap. Each process task runs one LSTM worker and one Transformer worker concurrently. Each worker handles all four training sizes in order and gets four CPU threads. The two workers share the task's GPU shard and the process's fixed cohort.
+
+```bash
+bash "$jobs/launch_exp2.sh" exp2-v2
+```
+
+The launcher syncs through `myhpc` and prints the array job ID. Use `--force` when replacing differing remote files is intended. Repeating the same command returns the original submission. To retry incomplete cells in the same suite, pass `--retry-after ARRAY_JOB_ID` with the most recent array ID. The retry waits for that array to finish, skips compatible cells with complete artifacts, and writes new attempts to separate Slurm job directories.
+
+On a machine with access to the suite artifacts, run the following command to select the latest complete attempt per cell and write `summary.json`. Its exit status is 1 while any cell is missing.
+
+```bash
+uv run --locked python -m sea_hmm.experiments.exp2 summarize --root /path/to/suites/exp2-v2
+```
+
+## Run exp2b on Nils
+
+Exp2b keeps the five Experiment 2 processes and base architectures at 100 and 100,000 episodes. Each process, architecture, and size trains three members. Each epoch draws one independent uniform lookahead per training episode from zero through the configured maximum. Validation uses a separate draw per episode and holds those lengths fixed across epochs. All views keep the original labels and anchors.
+
+```bash
+uv run --locked python -m sea_hmm.experiments.exp2b list
+```
+
+Production and pilots read the original Experiment 2 cohorts from suite `exp2-101446`. Production also matches the original test prefixes and rollout stream to compare with the saved Experiment 2 scores at lookaheads $0$ and $k$. Check both worktrees are clean and match their upstreams before launching.
+
+```bash
+scripts=/home/chernogor/workspace/local/scripts-sea_hmm
+hpc="$scripts/myhpc/cli.py"
+jobs="$scripts/projects/sea_hmm/scr"
+"$hpc" sync nils sea_hmm "$jobs/nils_exp2b_smoke.slurm"
+"$hpc" start nils sea_hmm "$jobs/nils_exp2b_smoke.slurm"
+"$hpc" start nils sea_hmm "$jobs/nils_exp2b_smoke.slurm" --arg pilot --arg anchored_gaussian
+"$hpc" start nils sea_hmm "$jobs/nils_exp2b_smoke.slurm" --arg pilot --arg anchored_mess3
+```
+
+Under `agent/art/sea_hmm/sea-hmm-exp2b`, review the smoke summary in `validation/smoke/<job-id>` and the pilot metrics in `validation/pilot/cells`. Each pilot trains both architectures for one epoch per member and evaluates all horizons on the full test set. Review training and evaluation times and peak GPU memory before production. The worker requests one shard, eight CPUs, and 32 GiB of host memory per process.
+
+```bash
+bash "$jobs/launch_exp2b.sh" exp2b-v1
+```
+
+The launcher submits five process tasks with a four-task concurrency cap. Each task runs both architectures concurrently and gives four CPU threads to each. Use `--retry-after ARRAY_JOB_ID` to queue a retry behind the previous array. Complete compatible exp2b cells are reused. Pass `--force` when you intend to overwrite differing files during synchronization.
+
+On a machine with the suite artifacts, regenerate the suite summary and plots. Aggregation exits with status 1 while any cell lacks its checkpoints or its full set of per-prefix horizon scores.
+
+```bash
+uv run --locked python -m sea_hmm.experiments.exp2b summarize --root /path/to/exp2b-v1
+```
+
+Start with `horizons.csv` and the gain and prediction plots in `figures/`. Compare the learned gain against the finite-horizon HMM gain at the same horizon. The exact specification uncertainty provides a separate reference for the information that could be resolved in principle. `exp2_endpoint_comparison.csv` gives paired changes in prefix KL at zero lookahead and in gains at the maximum lookahead. To browse training curves, point TensorBoard's `--logdir` at the suite's `cells/` directory.
