@@ -42,9 +42,12 @@ def _predicted_classes(logits: tuple[Tensor, Tensor]) -> Tensor:
     return torch.stack([view.detach().argmax(dim=1) for view in logits])
 
 
-def _training_batches(intent: Intent, config: RunConfig, episodes: Episodes | None, epoch: int):
+def _training_batches(intent: Intent, config: RunConfig, episodes: Episodes | None, epoch: int,
+                      member_stream: str | None = None):
     batch_size = config.training.batch_size
     stream = f"training-epoch:{epoch}"
+    if member_stream is not None:
+        stream = f"{stream}:{member_stream}"
     if episodes is None:
         yield from generate_batches(intent, config, config.data.train_size, batch_size, stream)
     else:
@@ -135,30 +138,37 @@ def _single_view_epoch(model, batches, device, *, optimizer=None, batch_schedule
     return float(total_loss / count)
 
 
-def train_members(
-    intent: Intent, config: RunConfig, training: Episodes | None, validation: Episodes, *,
-    tracking_session: Path | None = None, variable_lookahead: bool = False,
-) -> tuple[list[SequenceClassifier], list[dict]]:
-    if variable_lookahead:
-        if training is None:
-            raise ValueError("variable lookahead requires a fixed training cohort")
-        cutoffs = sampled_lookaheads(config, len(validation), "validation")
-        validation = replace(validation, lengths=validation.prefix_lengths + cutoffs)
+def model_arguments(intent: Intent, config: RunConfig) -> dict:
     source_model = observation_model(intent)
-    model_args = {
+    return {
         "num_symbols": source_model.num_symbols,
         "feature_shape": source_model.feature_shape,
         "num_targets": intent.target_probs.shape[1],
         "max_length": max(config.data.prefix_lengths) + config.data.lookahead,
         "anchored": config.intent["type"] == "anchored",
     }
+
+
+def train_members(
+    intent: Intent, config: RunConfig, training: Episodes | None, validation: Episodes, *,
+    tracking_session: Path | None = None, variable_lookahead: bool = False,
+    member_ids: tuple[int, ...] | None = None, member_stream: str | None = None,
+) -> tuple[list[SequenceClassifier], list[dict]]:
+    if variable_lookahead:
+        if training is None:
+            raise ValueError("variable lookahead requires a fixed training cohort")
+        cutoffs = sampled_lookaheads(config, len(validation), "validation")
+        validation = replace(validation, lengths=validation.prefix_lengths + cutoffs)
+    model_args = model_arguments(intent, config)
     checkpoint_dir = config.output_dir / "checkpoints"
     checkpoint_dir.mkdir(exist_ok=True)
     members, history = [], []
     settings = config.training
     steps = ceil(config.data.train_size / settings.batch_size)
-    for member_id in range(settings.ensemble_size):
-        seed = stream_seed(config.seed, f"member:{member_id}")
+    for member_id in range(settings.ensemble_size) if member_ids is None else member_ids:
+        stream = f"member:{member_id}" if member_stream is None else f"{member_stream}:member:{member_id}"
+        shuffle_stream = None if member_stream is None else stream
+        seed = stream_seed(config.seed, stream)
         torch.manual_seed(seed)
         model = SequenceClassifier(config.model, **model_args).to(config.device)
         optimizer, schedule = build_optimizer(
@@ -180,7 +190,7 @@ def train_members(
                 if variable_lookahead:
                     cutoffs = sampled_lookaheads(config, len(training), f"train:{epoch}")
                     views = replace(training, lengths=training.prefix_lengths + cutoffs)
-                    batches = _training_batches(intent, config, views, epoch)
+                    batches = _training_batches(intent, config, views, epoch, shuffle_stream)
                     train_nll = _single_view_epoch(model, batches, config.device, optimizer=optimizer,
                                                    batch_schedule=batch_schedule)
                     train_seconds = perf_counter() - started
@@ -188,7 +198,7 @@ def train_members(
                         model, episode_batches(validation, settings.batch_size), config.device
                     )
                 else:
-                    batches = _training_batches(intent, config, training, epoch)
+                    batches = _training_batches(intent, config, training, epoch, shuffle_stream)
                     train_nll = _train_epoch(model, optimizer, batch_schedule, batches, config, epoch, writer)
                     train_seconds = perf_counter() - started
                     validation_nll = _validate_epoch(
