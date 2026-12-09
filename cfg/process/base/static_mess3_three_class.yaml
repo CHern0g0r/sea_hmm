@@ -1,0 +1,15 @@
+intent:
+  type: static
+  components:
+    - ../mess3.yaml
+    # These two components share the same observation distribution.
+    - ../mess3_smooth_em.yaml
+    - ../mess3_smooth_em.yaml
+  prior: [0.3333333333333333, 0.3333333333333333, 0.3333333333333333]
+  target_probs:
+    - [0.85, 0.075, 0.075]
+    - [0.075, 0.85, 0.075]
+    - [0.075, 0.075, 0.85]
+data:
+  prefix_lengths: [32]
+  lookahead: 32

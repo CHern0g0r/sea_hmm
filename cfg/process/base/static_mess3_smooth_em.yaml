@@ -1,0 +1,12 @@
+intent:
+  type: static
+  components:
+    - ../mess3.yaml
+    - ../mess3_smooth_em.yaml
+  prior: [0.5, 0.5]
+  target_probs:
+    - [0.85, 0.15]
+    - [0.15, 0.85]
+data:
+  prefix_lengths: [32]
+  lookahead: 32

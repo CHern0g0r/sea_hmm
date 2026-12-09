@@ -12,7 +12,7 @@ import yaml
 from torch import Tensor
 
 from ..config import _read_yaml
-from ..selection.convergence import BaseCase, load_base_cases
+from ..selection.convergence import BATCH1_BASE_PROCESSES, BaseCase, load_base_cases
 from ..selection.storage import digest, lock, read, save_json
 from .config import RunConfig, parse_run_config
 from .data import Episodes, Intent, episode_batches, load_dataset, random_stream, save_dataset, stream_seed
@@ -290,7 +290,7 @@ def main() -> None:
         if args.seed < 0:
             raise ValueError("seed must be nonnegative")
         profile = "smoke" if args.command == "smoke" else args.profile
-        cases = {case.name: case for case in load_base_cases(args.config_root)}
+        cases = {case.name: case for case in load_base_cases(args.config_root, names=BATCH1_BASE_PROCESSES)}
         cells = matrix(list(cases.values()), profile)
         if args.command == "list":
             for cell in cells:

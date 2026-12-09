@@ -12,6 +12,7 @@ from sea_hmm.experiments.data import materialize_split, random_stream
 from sea_hmm.experiments.models import SequenceClassifier
 from sea_hmm.experiments.sea import _extensions
 from sea_hmm.experiments.training import classifier_logits, sampled_lookaheads
+from sea_hmm.selection.convergence import BATCH1_BASE_PROCESSES
 from sea_hmm.selection.oracle import kl
 
 CONFIG_ROOT = Path(__file__).resolve().parents[1] / "cfg"
@@ -26,7 +27,7 @@ def configuration(tmp_path, process="anchored_cpg", model="lstm"):
 
 
 def test_matrix_and_nested_cutoffs(tmp_path):
-    cases = exp2.load_base_cases(CONFIG_ROOT)
+    cases = exp2.load_base_cases(CONFIG_ROOT, names=BATCH1_BASE_PROCESSES)
     cells = exp2b.matrix(cases, "production")
     assert len(cells) == len({cell.path for cell in cells}) == 20
     assert sum(cell.members for cell in cells) == 60

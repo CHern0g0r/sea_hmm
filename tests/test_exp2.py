@@ -7,12 +7,13 @@ import torch
 from sea_hmm.config import _read_yaml
 from sea_hmm.experiments import exp2
 from sea_hmm.experiments.optimization import build_optimizer
+from sea_hmm.selection.convergence import BATCH1_BASE_PROCESSES
 
 CONFIG_ROOT = Path(__file__).resolve().parents[1] / "cfg"
 
 
 def test_production_matrix_and_pilot():
-    cases = exp2.load_base_cases(CONFIG_ROOT)
+    cases = exp2.load_base_cases(CONFIG_ROOT, names=BATCH1_BASE_PROCESSES)
     cells = exp2.matrix(cases, "production")
     assert len({cell.path for cell in cells}) == len(cells) == 40
     assert sum(cell.members for cell in cells) == 80

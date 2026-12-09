@@ -1,0 +1,11 @@
+type: discrete
+name: Mess3 with smoothed emissions
+num_states: 3
+transition_probs:
+  - [0.90, 0.05, 0.05]
+  - [0.05, 0.90, 0.05]
+  - [0.05, 0.05, 0.90]
+emissions:
+  - [0.550, 0.225, 0.225]
+  - [0.225, 0.550, 0.225]
+  - [0.225, 0.225, 0.550]

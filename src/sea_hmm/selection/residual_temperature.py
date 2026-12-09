@@ -15,6 +15,7 @@ from torch import Tensor
 from ..experiments.data import observation_model, random_stream
 from . import reporting
 from .convergence import (
+    BATCH1_BASE_PROCESSES,
     BATCH_SIZE,
     DRAWS,
     EXACT_LIMIT,
@@ -165,7 +166,7 @@ def run(config_root: Path, output: Path, *, temperatures=TEMPERATURES, prefixes=
     if prefixes < 2 or draws < 2:
         raise ValueError("at least two prefixes and two conditional draws are required")
 
-    cases = load_base_cases(config_root)
+    cases = load_base_cases(config_root, names=BATCH1_BASE_PROCESSES)
     output.mkdir(parents=True)
     per_prefix = output / "per_prefix"
     per_prefix.mkdir()

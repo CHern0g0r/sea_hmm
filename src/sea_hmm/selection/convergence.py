@@ -30,6 +30,13 @@ DRAWS = 256
 BATCH_SIZE = 32
 EXACT_LIMIT = 256
 TOLERANCE = 1e-9
+BATCH1_BASE_PROCESSES = (
+    "anchored_cpg",
+    "anchored_gaussian",
+    "anchored_mess3",
+    "static_gaussian_dynamics_only",
+    "static_gaussian_mean_separated",
+)
 NORMAL_95 = 1.96
 
 
@@ -60,23 +67,23 @@ class ConditionalPosterior:
         return values.mean(dim=1), values.std(dim=1, unbiased=True) / sqrt(values.shape[1])
 
 
-def load_base_cases(config_root: Path) -> list[BaseCase]:
+def load_base_cases(config_root: Path, *, names: tuple[str, ...] | None = None) -> list[BaseCase]:
+    base_dir = config_root / "process" / "base"
+    paths = sorted(base_dir.glob("*.yaml")) if names is None else [base_dir / f"{name}.yaml" for name in names]
     base_cases = []
-    for path in sorted((config_root / "process" / "base").glob("*.yaml")):
+    for path in paths:
         raw = _read_yaml(path)
         data = raw["data"]
         prefix_length, = data["prefix_lengths"]
         resolved = _resolve_experiment(raw["intent"], path.parent)
         base_cases.append(BaseCase(path.stem, resolved, prefix_length, data["lookahead"]))
     if not base_cases:
-        raise ValueError(f"No base processes found under {config_root / 'process' / 'base'}")
+        raise ValueError(f"No base processes found under {base_dir}")
     return base_cases
 
 
 def load_cases(config_root: Path) -> tuple[list[BaseCase], tuple[Case, Case]]:
-    base_cases = load_base_cases(config_root)
-    if len(base_cases) != 5:
-        raise ValueError(f"Experiment 1 requires five base process definitions, found {len(base_cases)}")
+    base_cases = load_base_cases(config_root, names=BATCH1_BASE_PROCESSES)
 
     _, catalog = load_catalog(config_root / "selection.yaml", "production")
     head = noisy_head(3)

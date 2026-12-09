@@ -14,7 +14,13 @@ import yaml
 
 from ..config import _read_yaml
 from ..selection import reporting
-from ..selection.convergence import checkpoint_posteriors, load_base_cases, prefix_belief, prefix_intent_posterior
+from ..selection.convergence import (
+    BATCH1_BASE_PROCESSES,
+    checkpoint_posteriors,
+    load_base_cases,
+    prefix_belief,
+    prefix_intent_posterior,
+)
 from ..selection.oracle import kl
 from ..selection.storage import digest, lock, save_json
 from . import exp2
@@ -286,7 +292,7 @@ def main():
         if args.seed < 0:
             raise ValueError("seed must be nonnegative")
         profile = "smoke" if args.command == "smoke" else args.profile
-        cases = {case.name: case for case in load_base_cases(args.config_root)}
+        cases = {case.name: case for case in load_base_cases(args.config_root, names=BATCH1_BASE_PROCESSES)}
         cells = matrix(list(cases.values()), profile)
         if args.command == "list":
             for cell in cells:
