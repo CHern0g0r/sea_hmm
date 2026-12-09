@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="322" viewBox="0 0 1000 322" font-family="sans-serif" font-size="12"><rect width="1000" height="322" fill="white"/>
+<text x="70" y="23" font-size="16">Dropping prefix evidence in Mess3</text>
+<path d="M70,45 V260 H630" fill="none" stroke="#333"/>
+<text x="350.0" y="305" text-anchor="middle">Tokens shifted (k)</text>
+<text x="14" y="150" transform="rotate(-90 14 150)" text-anchor="middle">Mean excess (nats)</text>
+<path d="M70,260.00 H630" stroke="#ddd"/><text x="61" y="264.00" text-anchor="end">-0.282</text>
+<path d="M70,206.25 H630" stroke="#ddd"/><text x="61" y="210.25" text-anchor="end">-0.17</text>
+<path d="M70,152.50 H630" stroke="#ddd"/><text x="61" y="156.50" text-anchor="end">-0.0572</text>
+<path d="M70,98.75 H630" stroke="#ddd"/><text x="61" y="102.75" text-anchor="end">0.0552</text>
+<path d="M70,45.00 H630" stroke="#ddd"/><text x="61" y="49.00" text-anchor="end">0.168</text>
+<text x="70.00" y="279" text-anchor="middle">0</text>
+<text x="210.00" y="279" text-anchor="middle">1</text>
+<text x="350.00" y="279" text-anchor="middle">2</text>
+<text x="630.00" y="279" text-anchor="middle">4</text>
+<polyline points="70.00,179.97 210.00,179.45 350.00,179.32 630.00,179.28" fill="none" stroke="hsl(0.0,65%,38%)" stroke-width="1.5"/>
+<circle cx="70.00" cy="179.97" r="2" fill="hsl(0.0,65%,38%)"/>
+<circle cx="210.00" cy="179.45" r="2" fill="hsl(0.0,65%,38%)"/>
+<circle cx="350.00" cy="179.32" r="2" fill="hsl(0.0,65%,38%)"/>
+<circle cx="630.00" cy="179.28" r="2" fill="hsl(0.0,65%,38%)"/>
+<text x="650" y="55" fill="hsl(0.0,65%,38%)">First anchor, prefix-aware</text>
+<polyline points="70.00,179.97 210.00,133.23 350.00,94.63 630.00,45.00" fill="none" stroke="hsl(137.5,65%,38%)" stroke-width="1.5"/>
+<circle cx="70.00" cy="179.97" r="2" fill="hsl(137.5,65%,38%)"/>
+<circle cx="210.00" cy="133.23" r="2" fill="hsl(137.5,65%,38%)"/>
+<circle cx="350.00" cy="94.63" r="2" fill="hsl(137.5,65%,38%)"/>
+<circle cx="630.00" cy="45.00" r="2" fill="hsl(137.5,65%,38%)"/>
+<text x="650" y="71" fill="hsl(137.5,65%,38%)">First anchor, window only</text>
+<polyline points="70.00,260.00 210.00,226.64 350.00,179.32 630.00,156.34" fill="none" stroke="hsl(275.0,65%,38%)" stroke-width="1.5"/>
+<circle cx="70.00" cy="260.00" r="2" fill="hsl(275.0,65%,38%)"/>
+<circle cx="210.00" cy="226.64" r="2" fill="hsl(275.0,65%,38%)"/>
+<circle cx="350.00" cy="179.32" r="2" fill="hsl(275.0,65%,38%)"/>
+<circle cx="630.00" cy="156.34" r="2" fill="hsl(275.0,65%,38%)"/>
+<text x="650" y="87" fill="hsl(275.0,65%,38%)">Future anchor, prefix-aware</text>
+<polyline points="70.00,260.00 210.00,226.18 350.00,177.84 630.00,141.88" fill="none" stroke="hsl(52.5,65%,38%)" stroke-width="1.5"/>
+<circle cx="70.00" cy="260.00" r="2" fill="hsl(52.5,65%,38%)"/>
+<circle cx="210.00" cy="226.18" r="2" fill="hsl(52.5,65%,38%)"/>
+<circle cx="350.00" cy="177.84" r="2" fill="hsl(52.5,65%,38%)"/>
+<circle cx="630.00" cy="141.88" r="2" fill="hsl(52.5,65%,38%)"/>
+<text x="650" y="103" fill="hsl(52.5,65%,38%)">Future anchor, window only</text>
+<polyline points="70.00,125.14 630.00,125.14" fill="none" stroke="hsl(190.0,65%,38%)" stroke-width="1.5"/>
+<circle cx="70.00" cy="125.14" r="2" fill="hsl(190.0,65%,38%)"/>
+<circle cx="630.00" cy="125.14" r="2" fill="hsl(190.0,65%,38%)"/>
+<text x="650" y="119" fill="hsl(190.0,65%,38%)">Zero excess</text>
+</svg>
