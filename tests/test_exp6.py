@@ -1,13 +1,18 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import torch
 
 from sea_hmm.config import _build_experiment
-from sea_hmm.experiments import exp5, exp6
+from sea_hmm.experiments import exp2, exp5, exp6
+from sea_hmm.experiments.data import generate_batches, random_stream
 from sea_hmm.experiments.ensemble import load_artifact, publish_artifact
 from sea_hmm.experiments.exp6_shifts import residual_config, shifted_config
+from sea_hmm.experiments.models import SequenceClassifier
 from sea_hmm.experiments.ood_metrics import binary_metrics, hard_indices, paired_intervals
+from sea_hmm.experiments.sea import _extensions
+from sea_hmm.experiments.training import model_arguments
 from sea_hmm.selection.convergence import load_base_cases
 from sea_hmm.selection.storage import read, save_json
 
@@ -97,6 +102,22 @@ def test_tied_scores_and_paired_hard_id_metrics():
     assert hard.tolist() == [1, 4]
     intervals = paired_intervals(ids, ids, ood, ood, torch.tensor([2]), torch.Generator().manual_seed(4), 12)
     assert set(intervals.values()) == {0.}
+
+
+@pytest.mark.parametrize("process,architecture", [("anchored_gaussian", "lstm"), ("anchored_mess3", "transformer")])
+@torch.inference_mode()
+def test_larger_scoring_batches_preserve_continuation_predictions(tmp_path, process, architecture):
+    suite = exp5.load_suite(tmp_path, CONFIG, "production")
+    intent = suite.cases[process].build()
+    config, _ = suite.config(exp2.Cell(process, architecture, 5000, 40))
+    models = [SequenceClassifier(config.model, **model_arguments(intent, config)).eval() for _ in range(2)]
+    batch = next(generate_batches(intent, config, 5, 5, "test"))
+    values, lengths, anchors, weights = _extensions(intent, batch, config, random_stream(config.seed, "test"), None)
+    assert weights.shape == (5, 128)
+    original = exp2.extension_log_predictions(models, values, lengths, anchors, weights.shape, config)
+    updated = replace(config, evaluation=replace(config.evaluation, batch_size=exp6.SCORE_BATCH_SIZE))
+    actual = exp2.extension_log_predictions(models, values, lengths, anchors, weights.shape, updated)
+    torch.testing.assert_close(actual, original, rtol=1e-6, atol=1e-6)
 
 
 def test_failed_member_can_be_retried_and_incompatible_inputs_are_rejected(tmp_path):

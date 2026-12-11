@@ -8,7 +8,7 @@ from torch import Tensor
 from .config import RunConfig
 from .data import Episodes, Intent, episode_batches, observation_model, random_stream
 from .models import SequenceClassifier
-from .training import classifier_logits
+from .training import classifier_observations
 
 
 def entropy(probabilities: Tensor) -> Tensor:
@@ -77,8 +77,9 @@ def _log_predictions(
     members: list[SequenceClassifier], observations: Tensor, lengths: Tensor, anchors: Tensor | None,
     config: RunConfig,
 ) -> Tensor:
+    observations = classifier_observations(observations, lengths, config.device)
     return torch.stack([
-        classifier_logits(model, observations, lengths, anchors, config.device).double().log_softmax(dim=-1)
+        model(observations, lengths, anchors).double().log_softmax(dim=-1)
         for model in members
     ], dim=1)
 

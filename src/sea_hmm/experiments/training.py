@@ -23,11 +23,15 @@ from .optimization import build_optimizer
 from .tracking import log_pair, log_validation_classes, open_writer
 
 
+def classifier_observations(observations: Tensor, lengths: Tensor, device: torch.device) -> Tensor:
+    width = int(lengths.max())
+    return observations[:, :width].to(device)
+
+
 def classifier_logits(
     model: SequenceClassifier, observations: Tensor, lengths: Tensor, anchors: Tensor | None, device: torch.device
 ) -> Tensor:
-    width = int(lengths.max())
-    return model(observations[:, :width].to(device), lengths, anchors)
+    return model(classifier_observations(observations, lengths, device), lengths, anchors)
 
 
 def _pair_forward(model: SequenceClassifier, batch: Episodes, device: torch.device):

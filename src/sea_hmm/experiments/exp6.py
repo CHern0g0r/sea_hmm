@@ -26,6 +26,7 @@ TRAIN_SIZES = (5_000, 100_000)
 SHIFTS = exp6_shifts.SHIFTS
 DETECTORS = ("bald", "total_entropy", "member_entropy", "specification_l2", "oracle_llr")
 PREFIX_BATCH = 8
+SCORE_BATCH_SIZE = 512
 
 
 @dataclass(frozen=True)
@@ -268,8 +269,9 @@ def _models(suite, condition, model, size, config, intent):
 
 
 @torch.inference_mode()
-def _score_cohort(suite, condition, model, size, shift, device):
+def _score_cohort(suite, condition, model, size, shift, device, batch_size):
     config, id_intent, (_, _, id_test) = _id_splits(suite, condition, model, size, device)
+    config = replace(config, evaluation=replace(config.evaluation, batch_size=batch_size))
     cpu_config = replace(config, device=torch.device("cpu"))
     models = _models(suite, condition, model, size, config, id_intent)
     sizes = suite.member_sizes(condition.case.name, model, size)
@@ -319,18 +321,19 @@ def _score_cohort(suite, condition, model, size, shift, device):
     shared = {"llr": {name: torch.cat(values) for name, values in llr.items()}}
     if shift == "id":
         shared.update(residual=torch.cat(residual), specification=torch.cat(specification))
-    return {"scores": {count: {name: torch.cat(values) for name, values in fields.items()}
+    return {"evaluation_batch_size": batch_size,
+            "scores": {count: {name: torch.cat(values) for name, values in fields.items()}
                        for count, fields in scores.items()}, **shared}
 
 
-def score(suite: Suite, device, limit=None):
+def score(suite: Suite, device, limit=None, *, batch_size=SCORE_BATCH_SIZE):
     _ = suite.frozen
     completed = 0
     for condition, model, size in _cells(suite):
         for shift in ("id", *SHIFTS):
             path = suite.score_path(condition, model, size, shift)
             if publish_artifact(path, suite.score_identity(condition, model, size, shift),
-                                lambda: _score_cohort(suite, condition, model, size, shift, device)):
+                                lambda: _score_cohort(suite, condition, model, size, shift, device, batch_size)):
                 completed += 1
                 if completed == limit:
                     return completed
@@ -347,9 +350,12 @@ def main():
     parser.add_argument("--seed", type=int, default=exp5.SEED)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--score-batch-size", type=int, help=f"inference batch size (default {SCORE_BATCH_SIZE})")
     args = parser.parse_args()
     if args.limit is not None and (args.limit <= 0 or args.command not in ("train", "score")):
         parser.error("--limit requires a positive value and a train or score command")
+    if args.score_batch_size is not None and (args.score_batch_size <= 0 or args.command not in ("score", "smoke")):
+        parser.error("--score-batch-size requires a positive value and a score or smoke command")
     if args.exp5_root is None and args.command not in ("smoke", "list"):
         parser.error("--exp5-root is required")
     experiment5_root = args.exp5_root or args.root / "exp5"
@@ -367,7 +373,9 @@ def main():
         if args.command in ("train", "smoke"):
             print(f"Published {train(suite, args.device, args.limit)} control members", flush=True)
         if args.command in ("score", "smoke"):
-            print(f"Published {score(suite, args.device, args.limit)} score artifacts", flush=True)
+            batch_size = args.score_batch_size or SCORE_BATCH_SIZE
+            print(f"Scoring up to {batch_size} sequences per inference batch", flush=True)
+            print(f"Published {score(suite, args.device, args.limit, batch_size=batch_size)} score artifacts", flush=True)
         if args.command in ("summarize", "smoke"):
             ood_reporting.summarize(suite, _cells(suite), SHIFTS, DETECTORS)
     except (OSError, ValueError) as exc:
