@@ -157,6 +157,7 @@ def train_members(
     intent: Intent, config: RunConfig, training: Episodes | None, validation: Episodes, *,
     tracking_session: Path | None = None, variable_lookahead: bool = False,
     member_ids: tuple[int, ...] | None = None, member_stream: str | None = None,
+    snapshot_epochs: tuple[int, ...] = (),
 ) -> tuple[list[SequenceClassifier], list[dict]]:
     if variable_lookahead:
         if training is None:
@@ -223,11 +224,16 @@ def train_members(
                     history[-1]["train_lookahead_counts"] = torch.bincount(
                         cutoffs, minlength=config.data.lookahead + 1
                     ).tolist()
-                if validation_nll < best_loss:
+                improved = validation_nll < best_loss
+                if improved or epoch in snapshot_epochs:
+                    weights = {name: value.detach().cpu() for name, value in model.state_dict().items()}
+                    state = {"model": weights, "epoch": epoch, "validation_nll": validation_nll, "seed": seed}
+                if improved:
                     best_loss = validation_nll
                     best_epoch = epoch
-                    weights = {name: value.detach().cpu() for name, value in model.state_dict().items()}
-                    torch.save({"model": weights, "epoch": epoch, "validation_nll": best_loss, "seed": seed}, checkpoint)
+                    torch.save(state, checkpoint)
+                if epoch in snapshot_epochs:
+                    torch.save(state, checkpoint_dir / f"member_{member_id}-epoch_{epoch}.pt")
                 if writer is not None:
                     if variable_lookahead:
                         writer.add_scalar("loss/train_nll", train_nll, epoch)

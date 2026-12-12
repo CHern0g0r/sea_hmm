@@ -43,13 +43,14 @@ def prefix_predictions(model, episodes: Episodes, config: RunConfig) -> torch.Te
 
 
 def train_member(intent: Intent, config: RunConfig, training: Episodes, validation: Episodes,
-                 member: int, stream: str, *, prediction_splits: dict[str, Episodes] | None = None) -> dict:
+                 member: int, stream: str, *, prediction_splits: dict[str, Episodes] | None = None,
+                 snapshot_epochs: tuple[int, ...] = ()) -> dict:
     config.output_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".member-{member}-", dir=config.output_dir) as directory:
         temporary_config = replace(config, output_dir=Path(directory))
         (model,), history = train_members(
             intent, temporary_config, training, validation, variable_lookahead=True,
-            member_ids=(member,), member_stream=stream,
+            member_ids=(member,), member_stream=stream, snapshot_epochs=snapshot_epochs,
         )
         checkpoint = torch.load(
             Path(directory) / "checkpoints" / f"member_{member}.pt",
@@ -59,7 +60,17 @@ def train_member(intent: Intent, config: RunConfig, training: Episodes, validati
             name: prefix_predictions(model, episodes, config)
             for name, episodes in (prediction_splits or {}).items()
         }
-    return {"member": member, "checkpoint": checkpoint, "history": history, "predictions": predictions}
+        snapshots = {
+            epoch: torch.load(
+                Path(directory) / "checkpoints" / f"member_{member}-epoch_{epoch}.pt",
+                map_location="cpu", weights_only=True,
+            )
+            for epoch in snapshot_epochs
+        }
+    artifact = {"member": member, "checkpoint": checkpoint, "history": history, "predictions": predictions}
+    if snapshots:
+        artifact["snapshots"] = snapshots
+    return artifact
 
 
 def restore_member(intent: Intent, config: RunConfig, artifact: dict) -> SequenceClassifier:

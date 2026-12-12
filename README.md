@@ -232,3 +232,25 @@ uv run --locked python -m sea_hmm.experiments.exp2b summarize --root /path/to/ex
 ```
 
 Start with `horizons.csv` and the gain and prediction plots in `figures/`. Compare the learned gain against the finite-horizon HMM gain at the same horizon. The exact specification uncertainty provides a separate reference for the information that could be resolved in principle. `exp2_endpoint_comparison.csv` gives paired changes in prefix KL at zero lookahead and in gains at the maximum lookahead. To browse training curves, point TensorBoard's `--logdir` at the suite's `cells/` directory.
+
+## Run Experiment 7
+
+Experiment 7 checks independent uncertainty controls on Anchored Mess3 and mean-separated static Gaussian switching. Every production condition uses 20 members per LSTM or Transformer ensemble. The [experiment design](mds/exp/03batch/03batch_exp_09_12.md) gives the control grids.
+
+Run the CPU smoke suite from the project root.
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python -m sea_hmm.experiments.exp7 oracle --profile smoke --root runs/exp07-m20-staged-smoke
+python -m sea_hmm.experiments.exp7 work --profile smoke --root runs/exp07-m20-staged-smoke
+python -m sea_hmm.experiments.exp7 score --profile smoke --root runs/exp07-m20-staged-smoke
+python -m sea_hmm.experiments.exp7 summarize --profile smoke --cached-only --root runs/exp07-m20-staged-smoke
+```
+
+For the full suite, use `--profile production` and a separate output root. Run `work --device cuda` for training and `score --device cuda` for inference. `summarize --cached-only` assembles the precomputed scores on CPU after `oracle`. The runner skips completed members and scored cells on restart. Use `work --limit N` to cap the number of new members trained in an invocation.
+
+On Martin, run `bash projects/sea_hmm/scr/launch_exp7.sh exp7-m20-v1` from the cluster scripts checkout after both repositories are committed, pushed, and clean. The launcher uses myhpc to queue a training array, a scoring array, and a CPU report job. Results go under `/shared/home/fedor.chernogorskii/agent/art/sea_hmm/sea-hmm-exp7/suites/exp7-m20-v1`. Use the same suite name with `--retry-after JOB_ID` to resume after a prior job has finished.
+
+- `oracle_checks.csv`, `temperature.csv`, and `factorized_checks.csv` cover the exact controls and the coupled reference. The learned isolation matrix is in `sensitivity.csv` and `sensitivity.svg`.
+- `metrics.csv` and `per_prefix.csv` contain the risk decomposition, continuation estimates, and finite-horizon references. The oracle gain based on exact prefix probabilities carries Monte Carlo standard errors. The matched gain applies the learned estimator's centering rule to the same draws with oracle probabilities.
+- `priority.csv` compares the two first moves on test prefixes within each process and architecture. `priority_grid.csv` and `priority_paths.csv` give the intermediate conditions, both orders, and model costs. Intervals resample paired prefixes conditional on the fitted ensemble. Use the smoke reports to verify the pipeline.

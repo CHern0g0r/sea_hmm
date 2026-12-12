@@ -6,7 +6,7 @@ set -euo pipefail
 experiment=${1:?experiment module required}
 shift
 case "$experiment" in
-    exp5|exp6) ;;
+    exp5|exp6|exp7) ;;
     *) echo "Unknown experiment $experiment" >&2; exit 2 ;;
 esac
 

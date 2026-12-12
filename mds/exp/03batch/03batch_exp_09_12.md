@@ -24,6 +24,8 @@ Use $N=100{,}000$ for the learned residual and specification sweeps. Within each
 * **H7.1.** Class splitting shifts $R_{\mathrm{res}}$ by $H_b(\rho)$, or by $\log m$ for a uniform split, while preserving $R_{\mathrm{spec}}$. Temperature changes both terms.
 * **H7.2.** Increasing observation overlap raises mean $R_{\mathrm{spec}}$ at constant $R_{\mathrm{res}}$. Test whether high-data excess risk remains small across the channel sweep.
 * **H7.3.** Increasing $N$ reduces average member and ensemble excess risk while both oracle uncertainty terms stay fixed. Measure BALD separately.
+* **H7.4.** Lower epistemic uncertainty leads to the better approximation of specification and aleatoric components. Compare the estimation error of different components after the decrease in one of the oracle terms.
+* **H7.5.** Improving one of the estimates provides better estimates for other components. Sweep the specification (suffix size) and epistemic (dataset size) approximations quality and check the behaviour of other estimates.
 
 ### Validation checks
 
