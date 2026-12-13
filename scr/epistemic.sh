@@ -6,7 +6,7 @@ set -euo pipefail
 experiment=${1:?experiment module required}
 shift
 case "$experiment" in
-    exp5|exp6|exp7) ;;
+    exp5|exp6|exp7|exp8) ;;
     *) echo "Unknown experiment $experiment" >&2; exit 2 ;;
 esac
 
@@ -34,7 +34,13 @@ mkdir -p "$(dirname -- "$UV_PROJECT_ENVIRONMENT")"
 runner=("$UV_PROJECT_ENVIRONMENT/bin/python" -u -m "sea_hmm.experiments.$experiment" --config-root "$code/cfg")
 command=${1:?experiment command required}
 shift
+if [[ $experiment == exp8 && $command != smoke ]]; then
+    runner+=(--exp7-root "$remote_root/art/sea_hmm/sea-hmm-exp7/suites/exp7-m20-v1")
+fi
 if [[ $command == smoke ]]; then
+    if [[ $experiment == exp8 ]]; then
+        exec "${runner[@]}" smoke --root "$art/validation/smoke/$SLURM_JOB_ID" --device cuda "$@"
+    fi
     exec "${runner[@]}" smoke --root "$art/validation/smoke/$SLURM_JOB_ID" --device cuda
 fi
 

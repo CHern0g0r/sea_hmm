@@ -254,3 +254,22 @@ On Martin, run `bash projects/sea_hmm/scr/launch_exp7.sh exp7-m20-v1` from the c
 - `oracle_checks.csv`, `temperature.csv`, and `factorized_checks.csv` cover the exact controls and the coupled reference. The learned isolation matrix is in `sensitivity.csv` and `sensitivity.svg`.
 - `metrics.csv` and `per_prefix.csv` contain the risk decomposition, continuation estimates, and finite-horizon references. The oracle gain based on exact prefix probabilities carries Monte Carlo standard errors. The matched gain applies the learned estimator's centering rule to the same draws with oracle probabilities.
 - `priority.csv` compares the two first moves on test prefixes within each process and architecture. `priority_grid.csv` and `priority_paths.csv` give the intermediate conditions, both orders, and model costs. Intervals resample paired prefixes conditional on the fitted ensemble. Use the smoke reports to verify the pipeline.
+
+## Run Experiment 8
+
+Experiment 8 compares member 0, within-member, and ensemble-marginal clarification gains against the HMM on shared validation and test continuations. Static CpG uses catalog candidate `b2-cpg`. Anchored Mess3 uses the Experiment 7 cohort and compatible checkpoints from members 0–2. Production evaluates 48 weight settings across two splits and four horizons, giving 384 evaluations.
+
+For an end-to-end smoke run from the project root, run:
+
+```bash
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m sea_hmm.experiments.exp8 smoke --root runs/exp08-smoke
+```
+
+Smoke creates a small Experiment 7 source ensemble inside its output directory. Pass `--exp7-root PATH` to use an existing compatible Experiment 7 smoke suite read-only.
+
+On Martin, run `bash projects/sea_hmm/scr/launch_exp8.sh exp8-v1` from the cluster scripts checkout once both repositories are clean and synchronized with their upstream branches. The launcher queues CPU preparation, four GPU training workers, four GPU scoring workers, and CPU report assembly. Use the same suite with `--retry-after JOB_ID` to resume after the previous chain. Outputs are under `/shared/home/fedor.chernogorskii/agent/art/sea_hmm/sea-hmm-exp8/suites/exp8-v1`.
+
+- `members.csv` records checkpoint provenance, member seeds, selected epochs, and optimizer steps. `per_prefix.csv` contains paired gains, oracle Monte Carlo errors, direct-prefix BALD, and both oracle KL risks.
+- `oracle.csv` separates uncertainty due to continuation sampling from variation across prefixes. In `metrics.csv`, `mae` and `bias` use the sampled finite-horizon oracle. The `matched_` columns use the self-consistent oracle on identical draws.
+- `thresholds.csv` reports validation-selected cutoffs and coverage on each split. Empty conditional metrics indicate zero coverage. `phase.csv` and `figures/` show the three estimators by validation BALD tercile.
+- `order.csv` compares the first epoch meeting the full-validation violation target with earlier epochs. Changes are selected minus earlier. Steps sum optimizer updates across the three members. `correlations.csv` distinguishes within-setting prefix correlations from correlations across fixed-epoch means.
