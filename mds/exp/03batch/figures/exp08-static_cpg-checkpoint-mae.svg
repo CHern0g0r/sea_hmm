@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="322" viewBox="0 0 1000 322" font-family="sans-serif" font-size="12"><rect width="1000" height="322" fill="white"/>
+<text x="70" y="23" font-size="16">Static CpG · ensemble-marginal gain at k=8</text>
+<path d="M70,45 V260 H630" fill="none" stroke="#333"/>
+<text x="350.0" y="305" text-anchor="middle">Checkpoint epoch</text>
+<text x="14" y="150" transform="rotate(-90 14 150)" text-anchor="middle">Test gain MAE (millinats)</text>
+<path d="M70,260.00 H630" stroke="#ddd"/><text x="61" y="264.00" text-anchor="end">0</text>
+<path d="M70,206.25 H630" stroke="#ddd"/><text x="61" y="210.25" text-anchor="end">0.337</text>
+<path d="M70,152.50 H630" stroke="#ddd"/><text x="61" y="156.50" text-anchor="end">0.673</text>
+<path d="M70,98.75 H630" stroke="#ddd"/><text x="61" y="102.75" text-anchor="end">1.01</text>
+<path d="M70,45.00 H630" stroke="#ddd"/><text x="61" y="49.00" text-anchor="end">1.35</text>
+<text x="70.00" y="279" text-anchor="middle">1</text>
+<text x="169.22" y="279" text-anchor="middle">2</text>
+<text x="300.39" y="279" text-anchor="middle">5</text>
+<text x="399.61" y="279" text-anchor="middle">10</text>
+<text x="530.78" y="279" text-anchor="middle">25</text>
+<text x="630.00" y="279" text-anchor="middle">50</text>
+<polyline points="70.00,45.00 169.22,45.00 300.39,45.00 399.61,45.00 530.78,45.00 630.00,45.00" fill="none" stroke="hsl(0.0,65%,38%)" stroke-width="1.5"/>
+<circle cx="70.00" cy="45.00" r="2" fill="hsl(0.0,65%,38%)"/>
+<circle cx="169.22" cy="45.00" r="2" fill="hsl(0.0,65%,38%)"/>
+<circle cx="300.39" cy="45.00" r="2" fill="hsl(0.0,65%,38%)"/>
+<circle cx="399.61" cy="45.00" r="2" fill="hsl(0.0,65%,38%)"/>
+<circle cx="530.78" cy="45.00" r="2" fill="hsl(0.0,65%,38%)"/>
+<circle cx="630.00" cy="45.00" r="2" fill="hsl(0.0,65%,38%)"/>
+<text x="650" y="55" fill="hsl(0.0,65%,38%)">LSTM</text>
+<polyline points="70.00,46.62 169.22,46.45 300.39,45.23 399.61,45.21 530.78,47.74 630.00,84.42" fill="none" stroke="hsl(137.5,65%,38%)" stroke-width="1.5"/>
+<circle cx="70.00" cy="46.62" r="2" fill="hsl(137.5,65%,38%)"/>
+<circle cx="169.22" cy="46.45" r="2" fill="hsl(137.5,65%,38%)"/>
+<circle cx="300.39" cy="45.23" r="2" fill="hsl(137.5,65%,38%)"/>
+<circle cx="399.61" cy="45.21" r="2" fill="hsl(137.5,65%,38%)"/>
+<circle cx="530.78" cy="47.74" r="2" fill="hsl(137.5,65%,38%)"/>
+<circle cx="630.00" cy="84.42" r="2" fill="hsl(137.5,65%,38%)"/>
+<text x="650" y="71" fill="hsl(137.5,65%,38%)">Transformer</text>
+</svg>
